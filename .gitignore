@@ -7,3 +7,7 @@ node_modules/
 .venv/
 .idea/
 .vscode/
+*.egg-info/
+build/
+.pytest_cache/
+.ruff_cache/

@@ -1,0 +1,26 @@
+[project]
+name = "servellm"
+version = "0.0.1"
+description = "A from-scratch LLM inference engine with paged KV cache, continuous batching and a Triton kernel"
+requires-python = ">=3.11"
+dependencies = [
+  "torch",
+  "safetensors",
+  "huggingface_hub",
+  "transformers",
+  "fastapi",
+  "uvicorn",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[tool.setuptools.packages.find]
+include = ["servellm*"]
+
+[tool.pytest.ini_options]
+markers = ["gpu: needs a CUDA GPU (skipped otherwise)"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
