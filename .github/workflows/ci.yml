@@ -5,20 +5,58 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  # Python: linting, package installation and Python tests
   ci:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
+
       - name: Install (CPU-only torch)
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[dev]"
+
       - name: Lint
         run: ruff check . && ruff format --check .
-      - name: Tests
+
+      - name: Python tests
         run: pytest -q
+
+  # C++: compilation and unit tests under sanitizers
+  cpp-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install pybind11
+        run: |
+          python -m pip install pybind11
+
+      - name: Configure CMake
+        run: |
+          cmake -S . -B build-tests \
+            -DSERVELLM_BUILD_TESTS=ON \
+            -DSERVELLM_ENABLE_SANITIZERS=ON \
+            -DPython_EXECUTABLE="$(which python)" \
+            -Dpybind11_DIR="$(python -m pybind11 --cmakedir)"
+
+      - name: Build
+        run: cmake --build build-tests --parallel 2
+
+      - name: Run C++ tests
+        run: ctest --test-dir build-tests --output-on-failure

@@ -1,24 +1,31 @@
+
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.13"]
+build-backend = "scikit_build_core.build"
+
 [project]
 name = "servellm"
 version = "0.0.1"
 description = "A from-scratch LLM inference engine with paged KV cache, continuous batching and a Triton kernel"
 requires-python = ">=3.11"
 dependencies = [
-  "torch",
-  "safetensors",
-  "huggingface_hub",
-  "transformers",
-  "fastapi",
-  "uvicorn",
+    "torch",
+    "safetensors",
+    "huggingface_hub",
+    "transformers",
+    "fastapi",
+    "uvicorn",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]
 
-[tool.setuptools.packages.find]
-include = ["servellm*"]
+[tool.scikit-build]
+cmake.source-dir = "."
+wheel.packages = ["servellm"]
 
 [tool.pytest.ini_options]
+testpaths = ["tests"]
 markers = ["gpu: needs a CUDA GPU (skipped otherwise)"]
 
 [tool.ruff]

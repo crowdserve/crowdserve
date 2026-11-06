@@ -1,0 +1,226 @@
+import random
+
+EXPECTED_ALLOCATOR_ERRORS = (ValueError, IndexError, RuntimeError)
+
+from servellm._runtime import (
+    BlockAllocator as CppBlockAllocator,
+)
+from servellm._runtime import (
+    BlockPool as CppBlockPool,
+)
+
+from servellm.reference.allocator import (
+    BlockAllocator as PyBlockAllocator,
+)
+from servellm.reference.allocator import (
+    BlockPool as PyBlockPool,
+)
+
+
+def create_allocators(num_blocks):
+    cpp_pool = CppBlockPool(num_blocks)
+    cpp_allocator = CppBlockAllocator(cpp_pool)
+
+    py_pool = PyBlockPool(num_blocks)
+    py_allocator = PyBlockAllocator(py_pool)
+
+    return (
+        cpp_pool,
+        cpp_allocator,
+        py_pool,
+        py_allocator,
+    )
+
+
+def assert_same_state(cpp_pool, cpp_allocator, py_pool, py_allocator):
+    assert cpp_pool.capacity() == py_pool.capacity
+
+    assert cpp_pool.free_count() == py_allocator.free_count()
+    assert cpp_allocator.free_count() == py_allocator.free_count()
+
+    for block_id in range(cpp_pool.capacity()):
+        assert cpp_pool.is_allocated(block_id) == py_pool.is_allocated(block_id)
+
+
+def run_operation(cpp_allocator, py_allocator, operation):
+    operation_type, value = operation
+
+    cpp_error = None
+    py_error = None
+
+    cpp_result = None
+    py_result = None
+
+    try:
+        if operation_type == "allocate":
+            cpp_result = cpp_allocator.allocate(value)
+    except EXPECTED_ALLOCATOR_ERRORS as exc:
+        cpp_error = exc
+
+    try:
+        if operation_type == "allocate":
+            py_result = py_allocator.allocate(value)
+    except EXPECTED_ALLOCATOR_ERRORS as exc:
+        py_error = exc
+
+    assert (cpp_error is None) == (py_error is None)
+
+    if cpp_error is None:
+        assert cpp_result == py_result
+
+
+def test_basic_differential():
+    cpp_pool, cpp_allocator, py_pool, py_allocator = create_allocators(5)
+
+    operations = [
+        ("allocate", 3),
+        ("allocate", 1),
+        ("allocate", 2),  # Should fail: only one block remains
+    ]
+
+    for operation in operations:
+        run_operation(cpp_allocator, py_allocator, operation)
+        assert_same_state(cpp_pool, cpp_allocator, py_pool, py_allocator)
+
+
+def test_randomized_allocations():
+    rng = random.Random(42)
+
+    cpp_pool, cpp_allocator, py_pool, py_allocator = create_allocators(32)
+
+    allocated = []
+
+    for _ in range(1000):
+        if allocated and rng.random() < 0.4:
+            index = rng.randrange(len(allocated))
+            block_id = allocated.pop(index)
+
+            cpp_allocator.free([block_id])
+            py_allocator.free([block_id])
+
+        else:
+            count = rng.randint(0, 8)
+
+            cpp_error = None
+            py_error = None
+
+            try:
+                cpp_result = cpp_allocator.allocate(count)
+            except EXPECTED_ALLOCATOR_ERRORS as exc:
+                cpp_error = exc
+                cpp_result = None
+
+            try:
+                py_result = py_allocator.allocate(count)
+            except EXPECTED_ALLOCATOR_ERRORS as exc:
+                py_error = exc
+                py_result = None
+
+            assert (cpp_error is None) == (py_error is None)
+
+            if cpp_error is None:
+                assert cpp_result == py_result
+                allocated.extend(cpp_result)
+
+        assert_same_state(cpp_pool, cpp_allocator, py_pool, py_allocator)
+
+
+def assert_failed_without_mutation(
+    cpp_pool,
+    cpp_allocator,
+    py_pool,
+    py_allocator,
+    operation,
+):
+    before_cpp = [cpp_pool.is_allocated(i) for i in range(cpp_pool.capacity())]
+
+    before_py = [py_pool.is_allocated(i) for i in range(py_pool.capacity)]
+
+    cpp_error = None
+    py_error = None
+
+    try:
+        operation(cpp_allocator)
+    except EXPECTED_ALLOCATOR_ERRORS as exc:
+        cpp_error = exc
+
+    try:
+        operation(py_allocator)
+    except EXPECTED_ALLOCATOR_ERRORS as exc:
+        py_error = exc
+
+    assert cpp_error is not None
+    assert py_error is not None
+
+    after_cpp = [cpp_pool.is_allocated(i) for i in range(cpp_pool.capacity())]
+
+    after_py = [py_pool.is_allocated(i) for i in range(py_pool.capacity)]
+
+    assert before_cpp == after_cpp
+    assert before_py == after_py
+
+    assert_same_state(
+        cpp_pool,
+        cpp_allocator,
+        py_pool,
+        py_allocator,
+    )
+
+
+def test_failed_allocation_preserves_state():
+    cpp_pool, cpp_allocator, py_pool, py_allocator = create_allocators(3)
+
+    cpp_allocator.allocate(2)
+    py_allocator.allocate(2)
+
+    assert_failed_without_mutation(
+        cpp_pool,
+        cpp_allocator,
+        py_pool,
+        py_allocator,
+        lambda allocator: allocator.allocate(5),
+    )
+
+
+def test_invalid_free_preserves_state():
+    cpp_pool, cpp_allocator, py_pool, py_allocator = create_allocators(5)
+
+    cpp_allocator.allocate(3)
+    py_allocator.allocate(3)
+
+    assert_failed_without_mutation(
+        cpp_pool,
+        cpp_allocator,
+        py_pool,
+        py_allocator,
+        lambda allocator: allocator.free([4, 999]),
+    )
+
+
+def test_duplicate_free_preserves_state():
+    cpp_pool, cpp_allocator, py_pool, py_allocator = create_allocators(5)
+
+    cpp_allocator.allocate(3)
+    py_allocator.allocate(3)
+
+    assert_failed_without_mutation(
+        cpp_pool,
+        cpp_allocator,
+        py_pool,
+        py_allocator,
+        lambda allocator: allocator.free([4, 4]),
+    )
+
+
+def test_rejects_block_id_equal_to_capacity():
+    capacity = 5
+
+    cpp_pool, cpp_allocator, py_pool, py_allocator = create_allocators(capacity)
+
+    assert_failed_without_mutation(
+        cpp_pool,
+        cpp_allocator,
+        py_pool,
+        py_allocator,
+        lambda allocator: allocator.free([capacity]),
+    )
