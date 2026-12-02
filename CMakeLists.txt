@@ -20,6 +20,7 @@ find_package(pybind11 CONFIG REQUIRED)
 pybind11_add_module(_runtime MODULE
     csrc/bindings/module.cpp
     csrc/runtime/block_allocator.cpp
+    csrc/runtime/prefix_cache.cpp
 )
 
 target_include_directories(_runtime PRIVATE
@@ -90,5 +91,37 @@ if(SERVELLM_BUILD_TESTS)
 
     include(GoogleTest)
     gtest_discover_tests(test_block_allocator)
+    add_executable(test_prefix_cache
+        tests/cpp/test_prefix_cache.cpp
+        csrc/runtime/prefix_cache.cpp
+        csrc/runtime/block_allocator.cpp
+    )
 
-endif()
+    target_include_directories(test_prefix_cache PRIVATE
+        csrc/runtime
+    )
+
+    target_link_libraries(test_prefix_cache PRIVATE
+        GTest::gtest_main
+    )
+
+    if(SERVELLM_ENABLE_SANITIZERS)
+        if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+            target_compile_options(test_prefix_cache PRIVATE
+                -fsanitize=address,undefined
+                -fno-omit-frame-pointer
+            )
+
+            target_link_options(test_prefix_cache PRIVATE
+                -fsanitize=address,undefined
+            )
+        else()
+            message(FATAL_ERROR
+                "Sanitizers are only configured for GCC and Clang"
+            )
+        endif()
+    endif()
+
+    gtest_discover_tests(test_prefix_cache)
+
+    endif()

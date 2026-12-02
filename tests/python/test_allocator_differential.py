@@ -1,7 +1,6 @@
 import random
 
-EXPECTED_ALLOCATOR_ERRORS = (ValueError, IndexError, RuntimeError)
-
+import pytest
 from servellm._runtime import (
     BlockAllocator as CppBlockAllocator,
 )
@@ -15,6 +14,9 @@ from servellm.reference.allocator import (
 from servellm.reference.allocator import (
     BlockPool as PyBlockPool,
 )
+
+UINT32_MAX = (1 << 32) - 1
+EXPECTED_ALLOCATOR_ERRORS = (ValueError, IndexError, RuntimeError)
 
 
 def create_allocators(num_blocks):
@@ -33,13 +35,14 @@ def create_allocators(num_blocks):
 
 
 def assert_same_state(cpp_pool, cpp_allocator, py_pool, py_allocator):
-    assert cpp_pool.capacity() == py_pool.capacity
+    assert cpp_pool.capacity() == py_pool.capacity()
 
     assert cpp_pool.free_count() == py_allocator.free_count()
     assert cpp_allocator.free_count() == py_allocator.free_count()
 
     for block_id in range(cpp_pool.capacity()):
         assert cpp_pool.is_allocated(block_id) == py_pool.is_allocated(block_id)
+        assert cpp_pool.generation(block_id) == py_pool.generation(block_id)
 
 
 def run_operation(cpp_allocator, py_allocator, operation):
@@ -75,7 +78,7 @@ def test_basic_differential():
     operations = [
         ("allocate", 3),
         ("allocate", 1),
-        ("allocate", 2),  # Should fail: only one block remains
+        ("allocate", 2),
     ]
 
     for operation in operations:
@@ -133,8 +136,7 @@ def assert_failed_without_mutation(
     operation,
 ):
     before_cpp = [cpp_pool.is_allocated(i) for i in range(cpp_pool.capacity())]
-
-    before_py = [py_pool.is_allocated(i) for i in range(py_pool.capacity)]
+    before_py = [py_pool.is_allocated(i) for i in range(py_pool.capacity())]
 
     cpp_error = None
     py_error = None
@@ -153,8 +155,7 @@ def assert_failed_without_mutation(
     assert py_error is not None
 
     after_cpp = [cpp_pool.is_allocated(i) for i in range(cpp_pool.capacity())]
-
-    after_py = [py_pool.is_allocated(i) for i in range(py_pool.capacity)]
+    after_py = [py_pool.is_allocated(i) for i in range(py_pool.capacity())]
 
     assert before_cpp == after_cpp
     assert before_py == after_py
@@ -224,3 +225,57 @@ def test_rejects_block_id_equal_to_capacity():
         py_allocator,
         lambda allocator: allocator.free([capacity]),
     )
+
+
+def test_generation_lifecycle_differential():
+    cpp_pool = CppBlockPool(1)
+    cpp_allocator = CppBlockAllocator(cpp_pool)
+
+    py_pool = PyBlockPool(1)
+    py_allocator = PyBlockAllocator(py_pool)
+
+    assert cpp_pool.generation(0) == py_pool.generation(0) == 0
+
+    cpp_ids = cpp_allocator.allocate(1)
+    py_ids = py_allocator.allocate(1)
+
+    assert cpp_ids == py_ids
+    assert cpp_pool.generation(0) == py_pool.generation(0) == 1
+
+    cpp_allocator.free(cpp_ids)
+    py_allocator.free(py_ids)
+
+    assert cpp_pool.generation(0) == py_pool.generation(0) == 1
+
+    cpp_ids = cpp_allocator.allocate(1)
+    py_ids = py_allocator.allocate(1)
+
+    assert cpp_ids == py_ids
+    assert cpp_pool.generation(0) == py_pool.generation(0) == 2
+
+
+def test_rejects_capacity_beyond_block_id_range():
+    with pytest.raises(ValueError):
+        CppBlockPool(UINT32_MAX + 1)
+
+    with pytest.raises(ValueError):
+        PyBlockPool(UINT32_MAX + 1)
+
+
+def test_generation_overflow_preserves_entire_allocation():
+    pool = PyBlockPool(3)
+    allocator = PyBlockAllocator(pool)
+
+    # LIFO allocation order would be 2, 1, 0.
+    pool.generations[1] = UINT32_MAX
+
+    free_blocks_before = pool.free_blocks.copy()
+    allocated_before = pool.allocated.copy()
+    generations_before = pool.generations.copy()
+
+    with pytest.raises(OverflowError):
+        allocator.allocate(3)
+
+    assert pool.free_blocks == free_blocks_before
+    assert pool.allocated == allocated_before
+    assert pool.generations == generations_before
