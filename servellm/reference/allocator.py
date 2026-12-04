@@ -13,6 +13,7 @@ class BlockPool:
         self.free_blocks = list(range(num_blocks))
         self.allocated = [False] * num_blocks
         self.generations = [0] * num_blocks
+        self.ref_counts = [0] * num_blocks
 
     def is_allocated(self, block_id: int) -> bool:
         if block_id < 0 or block_id >= self._capacity:
@@ -28,6 +29,49 @@ class BlockPool:
             raise IndexError("Invalid block ID")
 
         return self.generations[block_id]
+
+    def incref(self, block_id: int, expected_generation: int) -> None:
+        if block_id < 0 or block_id >= self._capacity:
+            raise RuntimeError("Invalid block ID")
+
+        if not self.allocated[block_id]:
+            raise RuntimeError("Cannot reference an unallocated block")
+
+        if self.generations[block_id] != expected_generation:
+            raise RuntimeError("Stale block generation")
+
+        if self.ref_counts[block_id] == UINT32_MAX:
+            raise RuntimeError("Block reference count overflow")
+
+        self.ref_counts[block_id] += 1
+
+    def decref(self, block_id: int, expected_generation: int) -> int:
+        if block_id < 0 or block_id >= self._capacity:
+            raise RuntimeError("Invalid block ID")
+
+        if not self.allocated[block_id]:
+            raise RuntimeError("Cannot dereference an unallocated block")
+
+        if self.generations[block_id] != expected_generation:
+            raise RuntimeError("Stale block generation")
+
+        if self.ref_counts[block_id] == 0:
+            raise RuntimeError("Block reference count is already zero")
+
+        self.ref_counts[block_id] -= 1
+        return self.ref_counts[block_id]
+
+    def ref_count(self, block_id: int, expected_generation: int) -> int:
+        if block_id < 0 or block_id >= self._capacity:
+            raise RuntimeError("Invalid block ID")
+
+        if not self.allocated[block_id]:
+            raise RuntimeError("Block is not allocated")
+
+        if self.generations[block_id] != expected_generation:
+            raise RuntimeError("Stale block generation")
+
+        return self.ref_counts[block_id]
 
 
 class BlockAllocator:
@@ -74,7 +118,12 @@ class BlockAllocator:
 
             seen.add(block_id)
 
-        # Phase 2: Mutate only after validation.
+        # Phase 2: Check reference counts.
+        for block_id in block_ids:
+            if self.pool.ref_counts[block_id] != 0:
+                raise RuntimeError("Cannot free a block with active references")
+
+        # Phase 3: Mutate only after validation.
         for block_id in block_ids:
             self.pool.allocated[block_id] = False
             self.pool.free_blocks.append(block_id)

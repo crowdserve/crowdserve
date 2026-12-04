@@ -41,8 +41,18 @@ def assert_same_state(cpp_pool, cpp_allocator, py_pool, py_allocator):
     assert cpp_allocator.free_count() == py_allocator.free_count()
 
     for block_id in range(cpp_pool.capacity()):
-        assert cpp_pool.is_allocated(block_id) == py_pool.is_allocated(block_id)
+        cpp_allocated = cpp_pool.is_allocated(block_id)
+        py_allocated = py_pool.is_allocated(block_id)
+
+        assert cpp_allocated == py_allocated
         assert cpp_pool.generation(block_id) == py_pool.generation(block_id)
+
+        if cpp_allocated:
+            generation = cpp_pool.generation(block_id)
+
+            assert cpp_pool.ref_count(block_id, generation) == (
+                py_pool.ref_count(block_id, generation)
+            )
 
 
 def run_operation(cpp_allocator, py_allocator, operation):
@@ -279,3 +289,191 @@ def test_generation_overflow_preserves_entire_allocation():
     assert pool.free_blocks == free_blocks_before
     assert pool.allocated == allocated_before
     assert pool.generations == generations_before
+
+
+# ==================================================
+# M6: REFERENCE COUNTING TESTS
+# ==================================================
+
+
+def test_reference_count_lifecycle_differential():
+    cpp_pool, cpp_allocator, py_pool, py_allocator = create_allocators(1)
+
+    cpp_ids = cpp_allocator.allocate(1)
+    py_ids = py_allocator.allocate(1)
+
+    assert cpp_ids == py_ids
+
+    cpp_id = cpp_ids[0]
+    py_id = py_ids[0]
+
+    cpp_generation = cpp_pool.generation(cpp_id)
+    py_generation = py_pool.generation(py_id)
+
+    assert cpp_generation == py_generation
+
+    assert cpp_pool.ref_count(cpp_id, cpp_generation) == 0
+    assert py_pool.ref_count(py_id, py_generation) == 0
+
+    cpp_pool.incref(cpp_id, cpp_generation)
+    py_pool.incref(py_id, py_generation)
+
+    cpp_pool.incref(cpp_id, cpp_generation)
+    py_pool.incref(py_id, py_generation)
+
+    assert_same_state(cpp_pool, cpp_allocator, py_pool, py_allocator)
+
+    assert cpp_pool.decref(cpp_id, cpp_generation) == 1
+    assert py_pool.decref(py_id, py_generation) == 1
+
+    assert cpp_pool.decref(cpp_id, cpp_generation) == 0
+    assert py_pool.decref(py_id, py_generation) == 0
+
+    assert_same_state(cpp_pool, cpp_allocator, py_pool, py_allocator)
+
+    with pytest.raises(RuntimeError):
+        cpp_pool.decref(cpp_id, cpp_generation)
+
+    with pytest.raises(RuntimeError):
+        py_pool.decref(py_id, py_generation)
+
+    cpp_allocator.free(cpp_ids)
+    py_allocator.free(py_ids)
+
+    assert_same_state(cpp_pool, cpp_allocator, py_pool, py_allocator)
+
+
+def test_reference_count_prevents_free_differential():
+    cpp_pool, cpp_allocator, py_pool, py_allocator = create_allocators(2)
+
+    cpp_ids = cpp_allocator.allocate(2)
+    py_ids = py_allocator.allocate(2)
+
+    assert cpp_ids == py_ids
+
+    cpp_generation = cpp_pool.generation(cpp_ids[0])
+    py_generation = py_pool.generation(py_ids[0])
+
+    cpp_pool.incref(cpp_ids[0], cpp_generation)
+    py_pool.incref(py_ids[0], py_generation)
+
+    assert_same_state(cpp_pool, cpp_allocator, py_pool, py_allocator)
+
+    # One referenced block must prevent the entire batch from being freed.
+    with pytest.raises(RuntimeError):
+        cpp_allocator.free(cpp_ids)
+
+    with pytest.raises(RuntimeError):
+        py_allocator.free(py_ids)
+
+    # Both blocks must remain allocated after the failed operation.
+    assert_same_state(cpp_pool, cpp_allocator, py_pool, py_allocator)
+
+    assert cpp_pool.is_allocated(cpp_ids[0])
+    assert cpp_pool.is_allocated(cpp_ids[1])
+
+    assert py_pool.is_allocated(py_ids[0])
+    assert py_pool.is_allocated(py_ids[1])
+
+    assert cpp_pool.decref(cpp_ids[0], cpp_generation) == 0
+    assert py_pool.decref(py_ids[0], py_generation) == 0
+
+    cpp_allocator.free(cpp_ids)
+    py_allocator.free(py_ids)
+
+    assert_same_state(cpp_pool, cpp_allocator, py_pool, py_allocator)
+
+
+def test_stale_generation_rejected_differential():
+    cpp_pool, cpp_allocator, py_pool, py_allocator = create_allocators(1)
+
+    cpp_ids = cpp_allocator.allocate(1)
+    py_ids = py_allocator.allocate(1)
+
+    old_cpp_generation = cpp_pool.generation(cpp_ids[0])
+    old_py_generation = py_pool.generation(py_ids[0])
+
+    assert old_cpp_generation == old_py_generation
+
+    cpp_allocator.free(cpp_ids)
+    py_allocator.free(py_ids)
+
+    cpp_new_ids = cpp_allocator.allocate(1)
+    py_new_ids = py_allocator.allocate(1)
+
+    assert cpp_new_ids == py_new_ids
+
+    new_cpp_generation = cpp_pool.generation(cpp_new_ids[0])
+    new_py_generation = py_pool.generation(py_new_ids[0])
+
+    assert new_cpp_generation == new_py_generation
+    assert new_cpp_generation > old_cpp_generation
+
+    with pytest.raises(RuntimeError):
+        cpp_pool.incref(0, old_cpp_generation)
+
+    with pytest.raises(RuntimeError):
+        py_pool.incref(0, old_py_generation)
+
+    with pytest.raises(RuntimeError):
+        cpp_pool.decref(0, old_cpp_generation)
+
+    with pytest.raises(RuntimeError):
+        py_pool.decref(0, old_py_generation)
+
+    with pytest.raises(RuntimeError):
+        cpp_pool.ref_count(0, old_cpp_generation)
+
+    with pytest.raises(RuntimeError):
+        py_pool.ref_count(0, old_py_generation)
+
+    assert cpp_pool.ref_count(0, new_cpp_generation) == 0
+    assert py_pool.ref_count(0, new_py_generation) == 0
+
+    assert_same_state(cpp_pool, cpp_allocator, py_pool, py_allocator)
+
+    cpp_allocator.free(cpp_new_ids)
+    py_allocator.free(py_new_ids)
+
+
+def test_reference_operations_reject_unallocated_block():
+    cpp_pool = CppBlockPool(1)
+    py_pool = PyBlockPool(1)
+
+    with pytest.raises(RuntimeError):
+        cpp_pool.incref(0, 0)
+
+    with pytest.raises(RuntimeError):
+        py_pool.incref(0, 0)
+
+    with pytest.raises(RuntimeError):
+        cpp_pool.decref(0, 0)
+
+    with pytest.raises(RuntimeError):
+        py_pool.decref(0, 0)
+
+    with pytest.raises(RuntimeError):
+        cpp_pool.ref_count(0, 0)
+
+    with pytest.raises(RuntimeError):
+        py_pool.ref_count(0, 0)
+
+
+def test_reference_count_overflow_in_python_reference():
+    pool = PyBlockPool(1)
+    allocator = PyBlockAllocator(pool)
+
+    ids = allocator.allocate(1)
+    block_id = ids[0]
+    generation = pool.generation(block_id)
+
+    pool.ref_counts[block_id] = UINT32_MAX
+
+    with pytest.raises(RuntimeError):
+        pool.incref(block_id, generation)
+
+    assert pool.ref_count(block_id, generation) == UINT32_MAX
+
+    # Restore state for cleanup.
+    pool.ref_counts[block_id] = 0
+    allocator.free(ids)

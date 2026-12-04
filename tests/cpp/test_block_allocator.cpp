@@ -20,6 +20,14 @@ public:
     ) {
         pool.generations_.at(id) = generation;
     }
+
+    static void set_ref_count(
+        BlockPool& pool,
+        BlockId id,
+        std::uint32_t count
+    ) {
+        pool.ref_counts_.at(id) = count;
+    }
 };
 
 }  // namespace servellm
@@ -55,7 +63,6 @@ TEST(BlockAllocatorTest, AllocateBlocks) {
     EXPECT_EQ(ids.size(), 3);
     EXPECT_EQ(allocator.free_count(), 2);
 
-    // Every returned ID must be unique.
     auto sorted_ids = ids;
     std::sort(sorted_ids.begin(), sorted_ids.end());
 
@@ -64,7 +71,6 @@ TEST(BlockAllocatorTest, AllocateBlocks) {
         == sorted_ids.end()
     );
 
-    // Every returned block must be marked allocated.
     for (BlockId id : ids) {
         EXPECT_TRUE(pool.is_allocated(id));
     }
@@ -83,7 +89,6 @@ TEST(BlockAllocatorTest, AllocationBeyondCapacity) {
         std::runtime_error
     );
 
-    // Failed allocation must not mutate state.
     EXPECT_EQ(allocator.free_count(), 5);
 
     for (BlockId id = 0; id < 5; ++id) {
@@ -161,7 +166,6 @@ TEST(BlockAllocatorTest, DuplicateIDsInFreeBatch) {
         std::invalid_argument
     );
 
-    // Neither block should have been freed.
     EXPECT_EQ(allocator.free_count(), 3);
 
     EXPECT_TRUE(pool.is_allocated(ids[0]));
@@ -253,11 +257,9 @@ TEST(BlockPoolTest, GenerationTracksAllocationLifecycle) {
     EXPECT_EQ(first[0], 0u);
     EXPECT_EQ(pool.generation(0), 1u);
 
-    // Freeing does not increment the generation.
     allocator.free(first);
     EXPECT_EQ(pool.generation(0), 1u);
 
-    // Reallocating increments it again.
     auto second = allocator.allocate(1);
 
     ASSERT_EQ(second.size(), 1);
@@ -294,17 +296,14 @@ TEST(
     constexpr std::uint32_t max_generation =
         std::numeric_limits<std::uint32_t>::max();
 
-    // LIFO allocation order: 2, then 1, then 0.
     const std::vector<BlockId> selected_ids = {2, 1, 0};
 
-    // Make the second selected block overflow.
     BlockPoolTestAccessor::set_generation(
         pool,
         1,
         max_generation
     );
 
-    // Capture the state before allocation.
     const std::size_t free_count_before = allocator.free_count();
 
     const std::vector<std::uint32_t> generations_before = {
@@ -318,15 +317,12 @@ TEST(
         std::overflow_error
     );
 
-    // Free count must remain unchanged.
     EXPECT_EQ(allocator.free_count(), free_count_before);
 
-    // Every selected block must remain unallocated.
     for (BlockId id : selected_ids) {
         EXPECT_FALSE(pool.is_allocated(id));
     }
 
-    // No selected generation may have changed.
     for (std::size_t i = 0; i < selected_ids.size(); ++i) {
         EXPECT_EQ(
             pool.generation(selected_ids[i]),
@@ -334,9 +330,211 @@ TEST(
         );
     }
 
-    // Reset the forced generation after verifying failure atomicity.
     BlockPoolTestAccessor::set_generation(pool, 1, 0);
 
-    // Verify that the original LIFO order is still intact.
     EXPECT_EQ(allocator.allocate(3), selected_ids);
+}
+
+// ==================================================
+// M6: REFERENCE COUNTING TESTS
+// ==================================================
+
+// --------------------------------------------------
+// Test 15: Reference count lifecycle
+// --------------------------------------------------
+
+TEST(BlockPoolTest, ReferenceCountLifecycle) {
+    BlockPool pool(1);
+    BlockAllocator allocator(pool);
+
+    auto ids = allocator.allocate(1);
+
+    const BlockId id = ids[0];
+    const auto generation = pool.generation(id);
+
+    EXPECT_EQ(pool.ref_count(id, generation), 0u);
+
+    pool.incref(id, generation);
+    pool.incref(id, generation);
+
+    EXPECT_EQ(pool.ref_count(id, generation), 2u);
+
+    EXPECT_EQ(pool.decref(id, generation), 1u);
+    EXPECT_EQ(pool.decref(id, generation), 0u);
+
+    EXPECT_THROW(
+        (void)pool.decref(id, generation),
+        std::runtime_error
+    );
+
+    EXPECT_EQ(pool.ref_count(id, generation), 0u);
+
+    allocator.free(ids);
+}
+
+// --------------------------------------------------
+// Test 16: Stale generation protection
+// --------------------------------------------------
+
+TEST(BlockPoolTest, RejectsStaleGeneration) {
+    BlockPool pool(1);
+    BlockAllocator allocator(pool);
+
+    auto first = allocator.allocate(1);
+
+    const BlockId id = first[0];
+    const auto old_generation = pool.generation(id);
+
+    allocator.free(first);
+
+    auto second = allocator.allocate(1);
+    const auto new_generation = pool.generation(id);
+
+    ASSERT_GT(new_generation, old_generation);
+
+    EXPECT_THROW(
+        pool.incref(id, old_generation),
+        std::runtime_error
+    );
+
+    EXPECT_THROW(
+        (void)pool.decref(id, old_generation),
+        std::runtime_error
+    );
+
+    EXPECT_THROW(
+        (void)pool.ref_count(id, old_generation),
+        std::runtime_error
+    );
+
+    EXPECT_EQ(pool.ref_count(id, new_generation), 0u);
+
+    allocator.free(second);
+}
+
+// --------------------------------------------------
+// Test 17: Reference operations reject unallocated blocks
+// --------------------------------------------------
+
+TEST(BlockPoolTest, RejectsReferenceOperationsOnUnallocatedBlock) {
+    BlockPool pool(1);
+
+    EXPECT_THROW(
+        pool.incref(0, 0),
+        std::runtime_error
+    );
+
+    EXPECT_THROW(
+        (void)pool.decref(0, 0),
+        std::runtime_error
+    );
+
+    EXPECT_THROW(
+        (void)pool.ref_count(0, 0),
+        std::runtime_error
+    );
+}
+
+// --------------------------------------------------
+// Test 18: Reference operations reject invalid IDs
+// --------------------------------------------------
+
+TEST(BlockPoolTest, RejectsInvalidReferenceBlockId) {
+    BlockPool pool(1);
+
+    EXPECT_THROW(
+        pool.incref(1, 0),
+        std::runtime_error
+    );
+
+    EXPECT_THROW(
+        (void)pool.decref(1, 0),
+        std::runtime_error
+    );
+
+    EXPECT_THROW(
+        (void)pool.ref_count(1, 0),
+        std::runtime_error
+    );
+}
+
+// --------------------------------------------------
+// Test 19: Reference count overflow
+// --------------------------------------------------
+
+TEST(BlockPoolTest, ReferenceCountOverflow) {
+    BlockPool pool(1);
+    BlockAllocator allocator(pool);
+
+    auto ids = allocator.allocate(1);
+
+    const BlockId id = ids[0];
+    const auto generation = pool.generation(id);
+
+    constexpr std::uint32_t max_ref_count =
+        std::numeric_limits<std::uint32_t>::max();
+
+    BlockPoolTestAccessor::set_ref_count(
+        pool,
+        id,
+        max_ref_count
+    );
+
+    EXPECT_THROW(
+        pool.incref(id, generation),
+        std::runtime_error
+    );
+
+    EXPECT_EQ(
+        pool.ref_count(id, generation),
+        max_ref_count
+    );
+
+    // Restore state for cleanup.
+    BlockPoolTestAccessor::set_ref_count(pool, id, 0);
+    allocator.free(ids);
+}
+
+// --------------------------------------------------
+// Test 20: Allocator cannot free referenced blocks
+// --------------------------------------------------
+
+TEST(BlockAllocatorTest, CannotFreeReferencedBlocks) {
+    BlockPool pool(2);
+    BlockAllocator allocator(pool);
+
+    auto ids = allocator.allocate(2);
+
+    const auto generation0 = pool.generation(ids[0]);
+    const auto generation1 = pool.generation(ids[1]);
+
+    pool.incref(ids[0], generation0);
+
+    const auto free_before = allocator.free_count();
+
+    EXPECT_THROW(
+        allocator.free(ids),
+        std::runtime_error
+    );
+
+    // Neither block may have been freed.
+    EXPECT_EQ(allocator.free_count(), free_before);
+
+    EXPECT_TRUE(pool.is_allocated(ids[0]));
+    EXPECT_TRUE(pool.is_allocated(ids[1]));
+
+    EXPECT_EQ(pool.ref_count(ids[0], generation0), 1u);
+    EXPECT_EQ(pool.ref_count(ids[1], generation1), 0u);
+
+    // Releasing the reference allows the entire batch to be freed.
+    EXPECT_EQ(pool.decref(ids[0], generation0), 0u);
+
+    EXPECT_NO_THROW(
+        allocator.free(ids)
+    );
+
+    EXPECT_EQ(allocator.free_count(), 2u);
+
+    EXPECT_FALSE(pool.is_allocated(ids[0]));
+    EXPECT_FALSE(pool.is_allocated(ids[1]));
 }

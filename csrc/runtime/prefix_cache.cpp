@@ -388,6 +388,14 @@ void PrefixCache::unregister_block(BlockId block_id) {
     metadata_[block_id] = std::nullopt;
 }
 
+bool PrefixCache::is_registered(BlockId block_id) const {
+    if (block_id >= pool_.capacity()) {
+        throw std::out_of_range("Invalid block ID");
+    }
+
+    return metadata_[block_id].has_value();
+}
+
 // --------------------------------------------------
 // Number of registered entries
 // --------------------------------------------------
@@ -403,4 +411,4 @@ std::size_t PrefixCache::num_entries() const noexcept {
     return count;
 }
 
-}  // namespace servell
+}  // namespace servellm

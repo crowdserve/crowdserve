@@ -1,0 +1,75 @@
+
+#pragma once
+
+#include "block_allocator.hpp"
+#include "block_pool.hpp"
+#include "cache_evictor.hpp"
+#include "prefix_cache.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+namespace servellm {
+
+class KVCacheManager {
+public:
+    KVCacheManager(
+        BlockPool& pool,
+        BlockAllocator& allocator,
+        PrefixCache& prefix_cache,
+        CacheEvictor& evictor,
+        std::size_t block_size
+    );
+
+    [[nodiscard]] bool can_allocate(std::size_t count) const;
+
+    bool allocate_for_prefill(
+        std::uint64_t request_id,
+        const std::vector<std::int32_t>& prompt_token_ids,
+        const std::vector<BlockId>& cached_block_ids
+    );
+
+    void register_completed_blocks(
+        std::uint64_t request_id,
+        std::size_t computed_tokens
+    );
+
+    bool append_slot(std::uint64_t request_id);
+
+    void free_request(std::uint64_t request_id);
+
+    [[nodiscard]] std::vector<BlockId> block_table(
+        std::uint64_t request_id
+    ) const;
+
+    [[nodiscard]] std::size_t num_cached_blocks() const noexcept;
+
+private:
+    static constexpr BlockId kRootParentId = 0xFFFFFFFF;
+    static constexpr std::size_t kRequiredBlockSize = 16;
+
+    struct RequestState {
+        std::vector<BlockId> block_table;
+        std::vector<std::int32_t> prompt_token_ids;
+
+        std::size_t computed_tokens = 0;
+        std::size_t num_cached_tokens = 0;
+
+        bool registration_stopped = false;
+    };
+
+    void evict_blocks(std::size_t count);
+
+    BlockPool& pool_;
+    BlockAllocator& allocator_;
+    PrefixCache& prefix_cache_;
+    CacheEvictor& evictor_;
+
+    std::size_t block_size_;
+
+    std::unordered_map<std::uint64_t, RequestState> requests_;
+};
+
+}  // namespace servellm

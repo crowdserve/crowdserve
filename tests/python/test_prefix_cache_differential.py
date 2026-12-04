@@ -836,3 +836,78 @@ def test_cpp_python_randomized_prefix_cache_operations():
             # Every registered block must have a metadata hash.
             for block_id in cpp_ids:
                 assert (py_cache._metadata[block_id] is not None) == (block_id in registered)
+
+
+def test_cpp_python_is_registered_tracks_registration_lifecycle():
+    (
+        _,
+        cpp_allocator,
+        cpp_cache,
+        _,
+        py_allocator,
+        py_cache,
+    ) = create_pair()
+
+    cpp_ids = cpp_allocator.allocate(1)
+    py_ids = py_allocator.allocate(1)
+
+    assert cpp_ids == py_ids
+
+    block_id = cpp_ids[0]
+    tokens = make_tokens(0)
+
+    # Before registration.
+    assert (
+        run_pair(
+            lambda: cpp_cache.is_registered(block_id),
+            lambda: py_cache.is_registered(block_id),
+        )
+        is False
+    )
+
+    # Register the block.
+    run_pair(
+        lambda: cpp_cache.register_block(block_id, ROOT_PARENT_ID, 0, tokens),
+        lambda: py_cache.register_block(block_id, ROOT_PARENT_ID, 0, tokens),
+    )
+
+    assert (
+        run_pair(
+            lambda: cpp_cache.is_registered(block_id),
+            lambda: py_cache.is_registered(block_id),
+        )
+        is True
+    )
+
+    # Unregister the block.
+    run_pair(
+        lambda: cpp_cache.unregister_block(block_id),
+        lambda: py_cache.unregister_block(block_id),
+    )
+
+    assert (
+        run_pair(
+            lambda: cpp_cache.is_registered(block_id),
+            lambda: py_cache.is_registered(block_id),
+        )
+        is False
+    )
+
+
+def test_cpp_python_is_registered_rejects_out_of_range_id():
+    (
+        cpp_pool,
+        _,
+        cpp_cache,
+        py_pool,
+        _,
+        py_cache,
+    ) = create_pair()
+
+    result = run_pair(
+        lambda: cpp_cache.is_registered(cpp_pool.capacity()),
+        lambda: py_cache.is_registered(py_pool.capacity()),
+    )
+
+    assert result is None
+    assert cpp_cache.num_entries() == py_cache.num_entries() == 0

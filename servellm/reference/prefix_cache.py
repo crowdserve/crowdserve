@@ -263,6 +263,12 @@ class PrefixCache:
         # Clear the direct-address metadata slot.
         self._metadata[block_id] = None
 
+    def is_registered(self, block_id: int) -> bool:
+        if block_id < 0 or block_id >= self.pool.capacity():
+            raise IndexError("Invalid block ID")
+
+        return self._metadata[block_id] is not None
+
     # --------------------------------------------------
     # Number of registered entries
     # --------------------------------------------------

@@ -863,3 +863,44 @@ TEST(PrefixCacheTest, UnregisterUnregisteredBlockIsAtomic) {
         }
     );
 }
+
+TEST(PrefixCacheTest, IsRegisteredTracksRegistrationLifecycle) {
+    BlockPool pool(2);
+    BlockAllocator allocator(pool);
+    PrefixCache cache(pool, test_namespace_hash());
+
+    const auto ids = allocator.allocate(1);
+    const auto tokens = make_tokens(0);
+
+    EXPECT_FALSE(cache.is_registered(ids[0]));
+
+    ASSERT_TRUE(
+        cache.register_block(
+            ids[0],
+            kRootParentId,
+            0,
+            tokens
+        )
+    );
+
+    EXPECT_TRUE(cache.is_registered(ids[0]));
+
+    cache.unregister_block(ids[0]);
+
+    EXPECT_FALSE(cache.is_registered(ids[0]));
+    EXPECT_EQ(cache.num_entries(), 0);
+}
+
+TEST(PrefixCacheTest, IsRegisteredRejectsOutOfRangeId) {
+    BlockPool pool(2);
+    PrefixCache cache(pool, test_namespace_hash());
+
+    const auto invalid_id = static_cast<BlockId>(pool.capacity());
+
+    EXPECT_THROW(
+        (void)cache.is_registered(invalid_id),
+        std::out_of_range
+    );
+
+    EXPECT_EQ(cache.num_entries(), 0);
+}

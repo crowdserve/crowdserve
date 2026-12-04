@@ -50,6 +50,7 @@ std::vector<BlockId> BlockAllocator::allocate(std::size_t count) {
     return result;
 }
 
+
 void BlockAllocator::free(const std::vector<BlockId>& block_ids) {
     // Phase 1: Validate the entire batch.
     for (std::size_t i = 0; i < block_ids.size(); ++i) {
@@ -63,7 +64,6 @@ void BlockAllocator::free(const std::vector<BlockId>& block_ids) {
             throw std::invalid_argument("Block is already free!");
         }
 
-        // Reject duplicate IDs.
         for (std::size_t j = 0; j < i; ++j) {
             if (block_ids[j] == id) {
                 throw std::invalid_argument("Duplicate Block ID");
@@ -71,7 +71,16 @@ void BlockAllocator::free(const std::vector<BlockId>& block_ids) {
         }
     }
 
-    // Phase 2: Mutate only after all checks have passed.
+    // Phase 2: No block can be freed while referenced.
+    for (BlockId id : block_ids) {
+        if (pool_.ref_counts_[id] != 0) {
+            throw std::runtime_error(
+                "Cannot free a block with active references"
+            );
+        }
+    }
+
+    // Phase 3: Mutate only after all validation succeeds.
     pool_.free_blocks_.reserve(
         pool_.free_blocks_.size() + block_ids.size()
     );
@@ -81,6 +90,7 @@ void BlockAllocator::free(const std::vector<BlockId>& block_ids) {
         pool_.free_blocks_.push_back(id);
     }
 }
+
 
 std::size_t BlockAllocator::free_count() const noexcept {
     return pool_.free_blocks_.size();

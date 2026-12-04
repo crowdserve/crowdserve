@@ -47,6 +47,7 @@ public:
     void unregister_block(BlockId block_id);
 
     [[nodiscard]] std::size_t num_entries() const noexcept;
+    [[nodiscard]] bool is_registered(BlockId block_id) const;
 
 
 private:
