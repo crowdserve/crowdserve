@@ -26,7 +26,10 @@ wheel.packages = ["servellm"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["gpu: needs a CUDA GPU (skipped otherwise)"]
+markers = [
+        "gpu: needs a CUDA GPU (skipped otherwise)",
+        "hf_weights: requires downloaded Hugging Face model weights",
+]
 
 [tool.ruff]
 line-length = 100

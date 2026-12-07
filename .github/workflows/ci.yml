@@ -20,15 +20,24 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+      - name: Cache Hugging Face files
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: hf-tokenizer-qwen2.5-0.5b-instruct-v1
 
       - name: Install (CPU-only torch)
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[dev]"
+      - name: Download tokenizer files (cached)
+        run: |
+          python -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='Qwen/Qwen2.5-0.5B-Instruct', allow_patterns=['tokenizer.json', 'tokenizer_config.json', 'vocab.json', 'merges.txt', 'generation_config.json'])"
 
       - name: Lint
         run: ruff check . && ruff format --check .
 
+      # D-033: tests marked hf_weights skip here because SERVELLM_WEIGHTS is unset.
       - name: Python tests
         run: pytest -q
 
