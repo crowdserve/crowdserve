@@ -2,6 +2,9 @@ import torch
 import torch.nn.functional as F  # functional import
 from torch import nn
 
+# M2: one (key_cache, value_cache) pair per layer (D-035).
+KVCache = list[tuple[torch.Tensor, torch.Tensor]]
+
 
 # rms norm block
 class RMSNorm(nn.Module):
@@ -58,6 +61,21 @@ def apply_rotary_pos_emb(
     return q_rotated, k_rotated
 
 
+def causal_mask(num_queries: int, num_keys: int, device: torch.device) -> torch.Tensor | None:
+    """Causal mask aligned to the end of the keys (D-035).
+
+    The queries are the last `num_queries` positions of `num_keys`, so query i may attend to
+    keys 0 .. num_keys - num_queries + i. Returns None when every query may see every key
+    (a single decode token).
+    """
+    if num_queries == 1:
+        return None
+    offset = num_keys - num_queries
+    query_pos = torch.arange(num_queries, device=device)[:, None] + offset
+    key_pos = torch.arange(num_keys, device=device)[None, :]
+    return key_pos <= query_pos
+
+
 # grouped query attention(gqa)
 class Attention(nn.Module):
     def __init__(self, config):
@@ -81,29 +99,45 @@ class Attention(nn.Module):
 
         self.rotary_emb = RotaryEmbedding(self.head_dim, config.rope_theta)
 
-    def forward(self, x: torch.Tensor, positions: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        x: torch.Tensor,
+        positions: torch.Tensor,
+        key_cache: torch.Tensor | None = None,
+        value_cache: torch.Tensor | None = None,
+        cache_position: int = 0,
+    ) -> torch.Tensor:
+
         batch_size, seq_len, _ = x.shape
-        # Project input into Q, K and V
+
         q = self.q_proj(x)
         k = self.k_proj(x)
         v = self.v_proj(x)
-        # Reshape into attention heads
+
         q = q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)
         k = k.view(batch_size, seq_len, self.num_kv_heads, self.head_dim).transpose(1, 2)
         v = v.view(batch_size, seq_len, self.num_kv_heads, self.head_dim).transpose(1, 2)
-        # Apply RoPE to Q and K
+
         cos, sin = self.rotary_emb(positions)
         q, k = apply_rotary_pos_emb(q, k, cos, sin)
-        # Share KV heads across query head groups
+
+        if key_cache is not None and value_cache is not None:
+            key_cache[:, :, cache_position : cache_position + seq_len, :] = k
+            value_cache[:, :, cache_position : cache_position + seq_len, :] = v
+
+            k = key_cache[:, :, : cache_position + seq_len, :]
+            v = value_cache[:, :, : cache_position + seq_len, :]
+
         k = k.repeat_interleave(self.num_kv_groups, dim=1)
         v = v.repeat_interleave(self.num_kv_groups, dim=1)
-        # Scaled dot-product attention with causal masking
-        attn_output = F.scaled_dot_product_attention(q, k, v, is_causal=True)
-        # Combine attention heads
+
+        attn_output = F.scaled_dot_product_attention(
+            q, k, v, attn_mask=causal_mask(seq_len, k.shape[2], x.device)
+        )
+
         attn_output = attn_output.transpose(1, 2).contiguous()
         attn_output = attn_output.view(batch_size, seq_len, self.hidden_size)
 
-        # Final output projection
         return self.o_proj(attn_output)
 
 
@@ -136,15 +170,20 @@ class TransformerBlock(nn.Module):
 
         self.mlp = MLP(config)
 
-    def forward(self, x: torch.Tensor, positions: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        x: torch.Tensor,
+        positions: torch.Tensor,
+        key_cache: torch.Tensor | None = None,
+        value_cache: torch.Tensor | None = None,
+        cache_position: int = 0,
+    ) -> torch.Tensor:
 
-        # Attention sublayer
         residual = x
         x = self.input_layernorm(x)
-        x = self.self_attn(x, positions)
+        x = self.self_attn(x, positions, key_cache, value_cache, cache_position)
         x = residual + x
 
-        # MLP sublayer
         residual = x
         x = self.post_attention_layernorm(x)
         x = self.mlp(x)
@@ -168,21 +207,31 @@ class LlamaBackbone(nn.Module):
         # Final normalization
         self.norm = RMSNorm(config.hidden_size, config.rms_norm_eps)
 
-    def forward(self, input_ids: torch.Tensor, positions: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        positions: torch.Tensor,
+        kv_cache: KVCache | None = None,
+        cache_position: int = 0,
+    ) -> torch.Tensor:
 
-        # Token embeddings: [S] -> [S, hidden_size]
         x = self.embed_tokens(input_ids)
-
-        # Add batch dimension: [S, H] -> [1, S, H]
         x = x.unsqueeze(0)
 
-        # Pass through every transformer block
-        for layer in self.layers:
-            x = layer(x, positions)
+        for i, layer in enumerate(self.layers):
+            if kv_cache is None:
+                x = layer(x, positions)
+            else:
+                key_cache, value_cache = kv_cache[i]
+                x = layer(
+                    x,
+                    positions,
+                    key_cache,
+                    value_cache,
+                    cache_position,
+                )
 
-        # Final RMSNorm
         x = self.norm(x)
-
         return x
 
 
@@ -197,17 +246,65 @@ class LlamaModel(nn.Module):
         # Tie output weights to input embedding weights
         self.lm_head.weight = self.model.embed_tokens.weight
 
+    def allocate_kv_cache(self, max_seq_len: int) -> KVCache:
+        """Contiguous per-layer K/V buffers for one request, M2 only (D-035).
+
+        Each layer gets (key, value), shaped [1, num_kv_heads, max_seq_len, head_dim], stored
+        before grouped-query expansion. M4 replaces this with the paged cache.
+        """
+        device = next(self.parameters()).device
+        dtype = next(self.parameters()).dtype
+
+        kv_cache = []
+
+        for layer in self.model.layers:
+            attn = layer.self_attn
+
+            cache_shape = (
+                1,
+                attn.num_kv_heads,
+                max_seq_len,
+                attn.head_dim,
+            )
+
+            key_cache = torch.empty(
+                cache_shape,
+                dtype=dtype,
+                device=device,
+            )
+
+            value_cache = torch.empty(
+                cache_shape,
+                dtype=dtype,
+                device=device,
+            )
+
+            kv_cache.append((key_cache, value_cache))
+
+        return kv_cache
+
     def forward(
-        self, input_ids: torch.Tensor, positions: torch.Tensor, kv_cache=None, attn_metadata=None
+        self,
+        input_ids: torch.Tensor,
+        positions: torch.Tensor,
+        kv_cache: KVCache | None = None,
+        attn_metadata: dict | None = None,
     ) -> torch.Tensor:
 
-        # M1: No KV cache or scheduler metadata yet
-        hidden_states = self.model(input_ids, positions)
+        # M2 (D-035): attn_metadata is {"cache_position": n}, the position of input_ids[0];
+        # K/V for positions 0 .. n-1 are already in kv_cache. M4 replaces it with SchedulerOutput.
+        cache_position = 0
+        if attn_metadata is not None:
+            cache_position = attn_metadata.get("cache_position", 0)
 
-        # Only the final position is needed for next-token prediction
+        hidden_states = self.model(
+            input_ids,
+            positions,
+            kv_cache,
+            cache_position,
+        )
+
         last_hidden_state = hidden_states[:, -1, :]
-
-        # Convert hidden representation into vocabulary logits
         logits = self.lm_head(last_hidden_state)
 
         return logits

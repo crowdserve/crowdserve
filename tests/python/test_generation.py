@@ -113,16 +113,16 @@ def test_real_model_greedy_text_matches_transformers(weights_dir):
     reference = AutoModelForCausalLM.from_pretrained(
         str(weights_dir), dtype=torch.float32, local_files_only=True
     ).eval()
-
     prompt = "The capital of France is"
-    ours = generate(model, tokenizer, prompt, SamplingParams(temperature=0, max_tokens=30))
+    ours = generate(model, tokenizer, prompt, SamplingParams(temperature=0, max_tokens=100))
 
     ids = torch.tensor([tokenizer.encode(prompt)])
     with torch.no_grad():
         out = reference.generate(
             ids,
-            max_new_tokens=30,
+            max_new_tokens=100,
             do_sample=False,
+            repetition_penalty=1.0,
             eos_token_id=sorted(tokenizer.stop_token_ids),
             pad_token_id=tokenizer.tokenizer.pad_token_id,
         )
