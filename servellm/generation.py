@@ -1,13 +1,13 @@
-"""Interim M1 generate loop (no KV cache), D-034.
-
-SPEC section 9's `servellm.engine.generate(engine, prompts, params)` needs the
-LLMEngine, which arrives with the engine loop. Until then this helper runs one
-prompt through the model directly, recomputing the whole sequence every step.
-"""
+"""Interim M1 generate loop and M4b batched generation."""
 
 import torch
 
-from servellm.runtime import ScheduledRequest, build_batch, to_model_inputs
+from servellm.runtime import (
+    BLOCK_SIZE,
+    ScheduledRequest,
+    build_batch,
+    to_model_inputs,
+)
 from servellm.sampling import SamplingParams, sample
 
 
@@ -20,7 +20,6 @@ def generate(model, tokenizer, prompt: str, params: SamplingParams) -> str:
         device=device,
     )
 
-    # One generator per request: seeded if given, else a random seed drawn once (SPEC section 7).
     generator = torch.Generator(device=device)
     if params.seed is None:
         generator.seed()
@@ -32,11 +31,9 @@ def generate(model, tokenizer, prompt: str, params: SamplingParams) -> str:
     model.eval()
 
     with torch.no_grad():
-        # Allocate enough cache space for the prompt and generated tokens.
         max_seq_len = input_ids.shape[0] + params.max_tokens
         kv_cache = model.allocate_kv_cache(max_seq_len)
 
-        # PREFILL: process the entire prompt exactly once.
         prompt_len = input_ids.shape[0]
         positions = torch.arange(prompt_len, device=device)
 
@@ -47,33 +44,28 @@ def generate(model, tokenizer, prompt: str, params: SamplingParams) -> str:
             attn_metadata={"cache_position": 0},
         )
 
-        # The cache now contains the prompt's K and V.
         cache_position = prompt_len
 
         for step in range(params.max_tokens):
             token_id = sample(logits, params, generator)
 
-            # A stop token ends the request and is not part of the text (SPEC section 8).
             if token_id in tokenizer.stop_token_ids:
                 break
 
             generated_ids.append(token_id)
 
-            # A stop string ends the request; it and everything after it are dropped.
             if params.stop:
                 text = tokenizer.decode(generated_ids)
                 cut = min(
-                    (text.find(s) for s in params.stop if s in text),
+                    (text.find(stop) for stop in params.stop if stop in text),
                     default=-1,
                 )
                 if cut != -1:
                     return text[:cut]
 
-            # No need to decode another token after the final output token.
             if step == params.max_tokens - 1:
                 break
 
-            # DECODE: process only the newest generated token.
             next_id = torch.tensor([token_id], dtype=torch.long, device=device)
             positions = torch.tensor([cache_position], device=device)
 
@@ -97,12 +89,14 @@ def generate_batch(
     kv_cache_manager,
     kv_cache,
 ) -> list[str]:
-    """Generate for multiple requests using paged KV cache (M4b)."""
+    """Generate multiple requests using the paged KV cache (M4b)."""
     device = next(model.parameters()).device
 
     prompt_ids = [tokenizer.encode(prompt) for prompt in prompts]
+
     if params.max_tokens == 0:
         return [""] * len(prompts)
+
     request_ids = list(range(len(prompts)))
     prompt_lengths = [len(ids) for ids in prompt_ids]
 
@@ -117,6 +111,7 @@ def generate_batch(
 
     generated_ids: list[list[int]] = [[] for _ in prompts]
     results: list[str | None] = [None] * len(prompts)
+
     live = list(request_ids)
     allocated: list[int] = []
 
@@ -128,16 +123,23 @@ def generate_batch(
     model.eval()
 
     try:
-        # Allocate every request before starting the prefill.
+        # Allocate all requests before the initial prefill.
         for request_id, ids in zip(request_ids, prompt_ids):
-            if not kv_cache_manager.allocate_for_prefill(request_id, ids, []):
+            allocated_successfully = kv_cache_manager.allocate_for_prefill(
+                request_id,
+                ids,
+                [],
+            )
+
+            if not allocated_successfully:
                 raise RuntimeError(f"Insufficient KV cache capacity for request {request_id}")
+
             allocated.append(request_id)
 
         if not live:
             return []
 
-        # PREFILL: all prompts are processed in one forward pass.
+        # PREFILL: all requests are processed in one forward pass.
         prefill_requests = [
             ScheduledRequest(
                 request_id=request_id,
@@ -149,9 +151,15 @@ def generate_batch(
         ]
 
         with torch.no_grad():
-            scheduler_output = build_batch(kv_cache_manager, prefill_requests)
+            scheduler_output = build_batch(
+                kv_cache_manager,
+                prefill_requests,
+            )
+
             input_ids, positions, metadata = to_model_inputs(
-                scheduler_output, device, metadata_block_size := 16
+                scheduler_output,
+                device,
+                BLOCK_SIZE,
             )
 
             logits = model(
@@ -161,14 +169,21 @@ def generate_batch(
                 attn_metadata=metadata,
             )
 
+            # The forward pass has computed every prompt token.
             for request_id in live:
-                kv_cache_manager.register_completed_blocks(request_id, prompt_lengths[request_id])
+                kv_cache_manager.register_completed_blocks(
+                    request_id,
+                    prompt_lengths[request_id],
+                )
 
-            # The prefill output has one row per request, in request order.
             next_live = []
 
             for row, request_id in enumerate(live):
-                token_id = sample(logits[row : row + 1], params, generators[request_id])
+                token_id = sample(
+                    logits[row : row + 1],
+                    params,
+                    generators[request_id],
+                )
 
                 if token_id in tokenizer.stop_token_ids:
                     finish(request_id, "")
@@ -182,6 +197,7 @@ def generate_batch(
                         (text.find(stop) for stop in params.stop if stop in text),
                         default=-1,
                     )
+
                     if cut != -1:
                         finish(request_id, text[:cut])
                         continue
@@ -194,7 +210,7 @@ def generate_batch(
 
             live = next_live
 
-            # DECODE: one previously sampled token per live request.
+            # DECODE: process one previously sampled token per live request.
             while live:
                 decode_requests = []
 
@@ -215,9 +231,15 @@ def generate_batch(
                         )
                     )
 
-                scheduler_output = build_batch(kv_cache_manager, decode_requests)
+                scheduler_output = build_batch(
+                    kv_cache_manager,
+                    decode_requests,
+                )
+
                 input_ids, positions, metadata = to_model_inputs(
-                    scheduler_output, device, metadata_block_size
+                    scheduler_output,
+                    device,
+                    BLOCK_SIZE,
                 )
 
                 logits = model(
@@ -227,9 +249,15 @@ def generate_batch(
                     attn_metadata=metadata,
                 )
 
+                # The decode forward has computed one additional token
+                # for each request.
                 for request_id in live:
                     computed_tokens = prompt_lengths[request_id] + len(generated_ids[request_id])
-                    kv_cache_manager.register_completed_blocks(request_id, computed_tokens)
+
+                    kv_cache_manager.register_completed_blocks(
+                        request_id,
+                        computed_tokens,
+                    )
 
                 next_live = []
 
@@ -255,6 +283,7 @@ def generate_batch(
                             (text.find(stop) for stop in params.stop if stop in text),
                             default=-1,
                         )
+
                         if cut != -1:
                             finish(request_id, text[:cut])
                             continue
@@ -270,6 +299,6 @@ def generate_batch(
         return [text if text is not None else "" for text in results]
 
     finally:
-        # Also release requests if allocation or model execution fails.
+        # Release any requests still allocated, including on exceptions.
         for request_id in reversed(allocated):
             kv_cache_manager.free_request(request_id)

@@ -11,10 +11,9 @@ from test_generation import PROMPT_IDS, IdTokenizer, tiny_model
 
 from servellm import generation
 from servellm.generation import generate, generate_batch
-from servellm.runtime import allocate_kv_cache
+from servellm.runtime import BLOCK_SIZE, allocate_kv_cache
 from servellm.sampling import SamplingParams
 
-BLOCK_SIZE = 16
 NUM_BLOCKS = 256
 NAMESPACE_HASH = 123456789
 
@@ -47,7 +46,11 @@ def make_paged_cache(model, tiny_config):
 
 
 @pytest.mark.parametrize("prompt_length", [5, 16, 17, 40])
-def test_batch_matches_individual_generation(tiny_config, tiny_hf, prompt_length):
+def test_batch_matches_individual_generation(
+    tiny_config,
+    tiny_hf,
+    prompt_length,
+):
     model = tiny_model(tiny_config, tiny_hf)
     tokenizer = IdTokenizer()
 
@@ -78,7 +81,11 @@ def test_batch_matches_individual_generation(tiny_config, tiny_hf, prompt_length
     assert actual == expected
 
 
-def test_early_stopping_does_not_change_other_request(tiny_config, tiny_hf, monkeypatch):
+def test_early_stopping_does_not_change_other_request(
+    tiny_config,
+    tiny_hf,
+    monkeypatch,
+):
     model = tiny_model(tiny_config, tiny_hf)
     tokenizer = IdTokenizer()
 
@@ -106,7 +113,6 @@ def test_early_stopping_does_not_change_other_request(tiny_config, tiny_hf, monk
         nonlocal calls
         calls += 1
 
-        # Force the first request to stop immediately.
         if calls == 1:
             return 151645
 
@@ -154,7 +160,6 @@ def test_batch_releases_all_kv_blocks(tiny_config, tiny_hf):
 
     assert allocator.free_count() + evictor.size() == pool.capacity()
 
-    # Every request must have been released.
     for request_id in range(len(prompts)):
         with pytest.raises(RuntimeError):
             manager.block_table(request_id)
@@ -180,46 +185,136 @@ def test_zero_max_tokens_returns_empty_outputs(tiny_config, tiny_hf):
     assert allocator.free_count() + evictor.size() == pool.capacity()
 
 
-def test_batch_logits_match_individual_generation(tiny_config, tiny_hf, monkeypatch):
+def test_failed_batch_allocation_releases_previous_requests(
+    tiny_config,
+    tiny_hf,
+):
+    model = tiny_model(tiny_config, tiny_hf)
+    tokenizer = IdTokenizer()
+
+    # Request 0 needs one block. Request 1 needs two.
+    # The two-block pool can allocate request 0 but not request 1.
+    prompts = [
+        " ".join(map(str, range(1000, 1005))),
+        " ".join(map(str, range(2000, 2017))),
+    ]
+
+    manager, pool, allocator, evictor = make_manager(num_blocks=2)
+    kv_cache = allocate_kv_cache(
+        model_config=tiny_config,
+        num_blocks=2,
+        block_size=BLOCK_SIZE,
+        device=next(model.parameters()).device,
+        dtype=next(model.parameters()).dtype,
+    )
+
+    with pytest.raises(RuntimeError, match="Insufficient KV cache capacity"):
+        generate_batch(
+            model,
+            tokenizer,
+            prompts,
+            SamplingParams(temperature=0, max_tokens=8),
+            manager,
+            kv_cache,
+        )
+
+    # The first request must have been released when the second allocation
+    # failed. The failed allocation itself must not have changed the pool.
+    assert allocator.free_count() == pool.capacity()
+    assert evictor.size() == 0
+
+    for request_id in range(len(prompts)):
+        with pytest.raises(RuntimeError):
+            manager.block_table(request_id)
+
+
+@pytest.mark.parametrize("prompt_length", [5, 16, 17, 40])
+def test_batch_logits_match_individual_generation(
+    tiny_config,
+    tiny_hf,
+    prompt_length,
+    monkeypatch,
+):
     model = tiny_model(tiny_config, tiny_hf)
     tokenizer = IdTokenizer()
 
     prompts = [
-        " ".join(map(str, range(1000, 1012))),
-        " ".join(map(str, range(2000, 2017))),
+        " ".join(map(str, range(1000, 1000 + prompt_length))),
+        " ".join(map(str, range(2000, 2000 + prompt_length))),
     ]
 
-    params = SamplingParams(temperature=0, max_tokens=8)
+    params = SamplingParams(
+        temperature=0,
+        max_tokens=32,
+    )
+
     original_sample = generation.sample
 
-    # Avoid EOS terminating a request early, while preserving the
-    # logits that are captured before sampling.
     def capture_sample(logits, sampling_params, generator, captured):
         captured.append(logits.detach().cpu().clone())
-        token_id = original_sample(logits, sampling_params, generator)
-        return 0 if token_id in tokenizer.stop_token_ids else token_id
 
-    # Reference: generate each request independently.
+        token_id = original_sample(
+            logits,
+            sampling_params,
+            generator,
+        )
+
+        # Prevent EOS from ending the comparison early.
+        if token_id in tokenizer.stop_token_ids:
+            return 0
+
+        return token_id
+
+    # Reference: run each request independently using M2 generation.
     reference_logits = []
 
     for prompt in prompts:
         captured = []
 
-        def reference_sample(logits, sampling_params, generator, captured=captured):
-            return capture_sample(logits, sampling_params, generator, captured)
+        def reference_sample(
+            logits,
+            sampling_params,
+            generator,
+            captured=captured,
+        ):
+            return capture_sample(
+                logits,
+                sampling_params,
+                generator,
+                captured,
+            )
 
-        monkeypatch.setattr(generation, "sample", reference_sample)
+        monkeypatch.setattr(
+            generation,
+            "sample",
+            reference_sample,
+        )
 
-        generate(model, tokenizer, prompt, params)
+        generate(
+            model,
+            tokenizer,
+            prompt,
+            params,
+        )
+
         reference_logits.append(captured)
 
-    # Candidate: generate all requests together.
+    # Candidate: run both requests together using paged KV cache.
     batch_captured = []
 
     def batch_sample(logits, sampling_params, generator):
-        return capture_sample(logits, sampling_params, generator, batch_captured)
+        return capture_sample(
+            logits,
+            sampling_params,
+            generator,
+            batch_captured,
+        )
 
-    monkeypatch.setattr(generation, "sample", batch_sample)
+    monkeypatch.setattr(
+        generation,
+        "sample",
+        batch_sample,
+    )
 
     manager, _, _, _ = make_manager()
     kv_cache = make_paged_cache(model, tiny_config)
@@ -233,13 +328,13 @@ def test_batch_logits_match_individual_generation(tiny_config, tiny_hf, monkeypa
         kv_cache,
     )
 
-    # Each generation step samples once per request.
+    # Both requests must remain active for all 32 sampling steps.
     assert len(batch_captured) == len(prompts) * params.max_tokens
 
     for request_id in range(len(prompts)):
         assert len(reference_logits[request_id]) == params.max_tokens
 
-    # Compare each request's logits at every generation step.
+    # Compare each request independently at every generation step.
     for step in range(params.max_tokens):
         for request_id in range(len(prompts)):
             batch_index = step * len(prompts) + request_id
@@ -249,5 +344,9 @@ def test_batch_logits_match_individual_generation(tiny_config, tiny_hf, monkeypa
                 reference_logits[request_id][step],
                 rtol=0,
                 atol=1e-4,
-                msg=(f"Logits differ for request {request_id} at generation step {step}"),
+                msg=(
+                    f"Logits differ for request {request_id} "
+                    f"at generation step {step}, "
+                    f"prompt length {prompt_length}"
+                ),
             )
