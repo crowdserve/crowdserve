@@ -106,8 +106,48 @@ class Attention(nn.Module):
         key_cache: torch.Tensor | None = None,
         value_cache: torch.Tensor | None = None,
         cache_position: int = 0,
+        attn_metadata=None,
     ) -> torch.Tensor:
 
+        # M4 paged path: x is [T, hidden_size], without a batch dimension.
+        if attn_metadata is not None:
+            from servellm.kernels.reference import paged_attention, write_kv
+
+            q = self.q_proj(x).view(-1, self.num_heads, self.head_dim)
+            k = self.k_proj(x).view(-1, self.num_kv_heads, self.head_dim)
+            v = self.v_proj(x).view(-1, self.num_kv_heads, self.head_dim)
+
+            # RoPE expects [batch, heads, sequence, head_dim].
+            q = q.transpose(0, 1).unsqueeze(0)
+            k = k.transpose(0, 1).unsqueeze(0)
+
+            cos, sin = self.rotary_emb(positions)
+            q, k = apply_rotary_pos_emb(q, k, cos, sin)
+
+            # Return to [T, heads, head_dim] for the reference kernels.
+            q = q.squeeze(0).transpose(0, 1).contiguous()
+            k = k.squeeze(0).transpose(0, 1).contiguous()
+
+            write_kv(
+                key_cache,
+                value_cache,
+                k,
+                v,
+                attn_metadata.slot_mapping,
+            )
+
+            attn_output = paged_attention(
+                q,
+                key_cache,
+                value_cache,
+                attn_metadata,
+                scale=self.head_dim**-0.5,
+            )
+
+            attn_output = attn_output.reshape(-1, self.num_heads * self.head_dim)
+            return self.o_proj(attn_output)
+
+        # M1/M2 path remains unchanged.
         batch_size, seq_len, _ = x.shape
 
         q = self.q_proj(x)
@@ -132,7 +172,10 @@ class Attention(nn.Module):
         v = v.repeat_interleave(self.num_kv_groups, dim=1)
 
         attn_output = F.scaled_dot_product_attention(
-            q, k, v, attn_mask=causal_mask(seq_len, k.shape[2], x.device)
+            q,
+            k,
+            v,
+            attn_mask=causal_mask(seq_len, k.shape[2], x.device),
         )
 
         attn_output = attn_output.transpose(1, 2).contiguous()
@@ -177,11 +220,19 @@ class TransformerBlock(nn.Module):
         key_cache: torch.Tensor | None = None,
         value_cache: torch.Tensor | None = None,
         cache_position: int = 0,
+        attn_metadata=None,
     ) -> torch.Tensor:
 
         residual = x
         x = self.input_layernorm(x)
-        x = self.self_attn(x, positions, key_cache, value_cache, cache_position)
+        x = self.self_attn(
+            x,
+            positions,
+            key_cache,
+            value_cache,
+            cache_position,
+            attn_metadata,
+        )
         x = residual + x
 
         residual = x
@@ -213,13 +264,25 @@ class LlamaBackbone(nn.Module):
         positions: torch.Tensor,
         kv_cache: KVCache | None = None,
         cache_position: int = 0,
+        attn_metadata=None,
     ) -> torch.Tensor:
 
         x = self.embed_tokens(input_ids)
-        x = x.unsqueeze(0)
+
+        if attn_metadata is None:
+            x = x.unsqueeze(0)
 
         for i, layer in enumerate(self.layers):
-            if kv_cache is None:
+            if attn_metadata is not None:
+                key_cache, value_cache = kv_cache[i]
+                x = layer(
+                    x,
+                    positions,
+                    key_cache=key_cache,
+                    value_cache=value_cache,
+                    attn_metadata=attn_metadata,
+                )
+            elif kv_cache is None:
                 x = layer(x, positions)
             else:
                 key_cache, value_cache = kv_cache[i]
@@ -231,8 +294,7 @@ class LlamaBackbone(nn.Module):
                     cache_position,
                 )
 
-        x = self.norm(x)
-        return x
+        return self.norm(x)
 
 
 class LlamaModel(nn.Module):
@@ -288,11 +350,25 @@ class LlamaModel(nn.Module):
         input_ids: torch.Tensor,
         positions: torch.Tensor,
         kv_cache: KVCache | None = None,
-        attn_metadata: dict | None = None,
+        attn_metadata=None,
     ) -> torch.Tensor:
 
-        # M2 (D-035): attn_metadata is {"cache_position": n}, the position of input_ids[0];
-        # K/V for positions 0 .. n-1 are already in kv_cache. M4 replaces it with SchedulerOutput.
+        from servellm.runtime import AttentionMetadata
+
+        if isinstance(attn_metadata, AttentionMetadata):
+            hidden_states = self.model(
+                input_ids,
+                positions,
+                kv_cache=kv_cache,
+                attn_metadata=attn_metadata,
+            )
+
+            # One logit vector per request, from its final query token.
+            last_token_indices = attn_metadata.query_start_loc[1:] - 1
+            last_hidden_states = hidden_states[last_token_indices]
+
+            return self.lm_head(last_hidden_states)
+
         cache_position = 0
         if attn_metadata is not None:
             cache_position = attn_metadata.get("cache_position", 0)
@@ -305,6 +381,4 @@ class LlamaModel(nn.Module):
         )
 
         last_hidden_state = hidden_states[:, -1, :]
-        logits = self.lm_head(last_hidden_state)
-
-        return logits
+        return self.lm_head(last_hidden_state)
