@@ -350,3 +350,90 @@ def test_batch_logits_match_individual_generation(
                     f"prompt length {prompt_length}"
                 ),
             )
+
+
+MIXED_LENGTHS = [5, 16, 17, 40]  # SPEC section 12: one batch, lengths around block boundaries
+
+
+def test_mixed_length_batch_matches_individual_generation(tiny_config, tiny_hf, monkeypatch):
+    """One batch of 5, 16, 17 and 40 tokens equals M2 per prompt (SPEC section 12, D-036).
+
+    Identical token ids over 32 tokens and logits within 1e-4 at every step. The requests
+    need 1, 1, 2 and 3 blocks, so block tables are padded with -1 and decode crosses a
+    block boundary at different steps for each request.
+    """
+    model = tiny_model(tiny_config, tiny_hf)
+    tokenizer = IdTokenizer()
+    params = SamplingParams(temperature=0, max_tokens=32)
+    prompts = [
+        " ".join(map(str, range(1000 + 100 * i, 1000 + 100 * i + n)))
+        for i, n in enumerate(MIXED_LENGTHS)
+    ]
+
+    original_sample = generation.sample
+
+    def capturing(captured):
+        def sample(logits, sampling_params, generator):
+            captured.append(logits.detach().clone())
+            token_id = original_sample(logits, sampling_params, generator)
+            # Keep every request running for all 32 steps.
+            return 0 if token_id in tokenizer.stop_token_ids else token_id
+
+        return sample
+
+    reference_logits, expected = [], []
+    for prompt in prompts:
+        captured = []
+        monkeypatch.setattr(generation, "sample", capturing(captured))
+        expected.append(generate(model, tokenizer, prompt, params))
+        reference_logits.append(captured)
+
+    batch_logits = []
+    monkeypatch.setattr(generation, "sample", capturing(batch_logits))
+    manager, pool, allocator, evictor = make_manager()
+    actual = generate_batch(
+        model, tokenizer, prompts, params, manager, make_paged_cache(model, tiny_config)
+    )
+
+    assert actual == expected
+    assert len(batch_logits) == len(prompts) * params.max_tokens
+    for step in range(params.max_tokens):
+        for request_id in range(len(prompts)):
+            torch.testing.assert_close(
+                batch_logits[step * len(prompts) + request_id],
+                reference_logits[request_id][step],
+                rtol=0,
+                atol=1e-4,
+            )
+    assert allocator.free_count() + evictor.size() == pool.capacity()
+
+
+@pytest.mark.hf_weights
+def test_real_model_batch_matches_individual_generation(weights_dir):
+    """SPEC section 12: the M4b equivalence on the real model, three prompts, fp32 CPU."""
+    import json
+    from types import SimpleNamespace
+
+    from servellm.config import EngineConfig
+    from servellm.model.loader import load_model
+    from servellm.tokenizer import Tokenizer
+
+    tokenizer = Tokenizer(str(weights_dir))
+    model = load_model(EngineConfig(model_path=str(weights_dir), device="cpu", num_blocks=256))
+    model_config = SimpleNamespace(**json.loads((weights_dir / "config.json").read_text()))
+    model_config.head_dim = model_config.hidden_size // model_config.num_attention_heads
+
+    prompts = [
+        "The capital of France is",
+        "Write one sentence about the ocean.",
+        "List three prime numbers greater than ten, separated by commas:",
+    ]
+    params = SamplingParams(temperature=0, max_tokens=32)
+    expected = [generate(model, tokenizer, prompt, params) for prompt in prompts]
+
+    manager, pool, allocator, evictor = make_manager()
+    kv_cache = allocate_kv_cache(model_config, NUM_BLOCKS, BLOCK_SIZE, "cpu", torch.float32)
+    actual = generate_batch(model, tokenizer, prompts, params, manager, kv_cache)
+
+    assert actual == expected
+    assert allocator.free_count() + evictor.size() == pool.capacity()

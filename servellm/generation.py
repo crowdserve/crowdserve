@@ -1,4 +1,13 @@
-"""Interim M1 generate loop and M4b batched generation."""
+"""Interim generation helpers until the engine loop exists (SPEC section 9).
+
+- `generate`: one prompt with the M2 contiguous KV cache (D-034, D-035).
+- `generate_batch`: a static batch over the paged KV cache (M4b, D-036). Replaced by the
+  engine loop in M7.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 
 import torch
 
@@ -10,6 +19,13 @@ from servellm.runtime import (
 )
 from servellm.sampling import SamplingParams, sample
 
+if TYPE_CHECKING:
+    from servellm._runtime import KVCacheManager
+    from servellm.model.llama import LlamaModel
+    from servellm.tokenizer import Tokenizer
+
+PagedKVCache = list[tuple[torch.Tensor, torch.Tensor]]
+
 
 def generate(model, tokenizer, prompt: str, params: SamplingParams) -> str:
     device = next(model.parameters()).device
@@ -20,6 +36,7 @@ def generate(model, tokenizer, prompt: str, params: SamplingParams) -> str:
         device=device,
     )
 
+    # One generator per request: seeded if given, else a random seed drawn once (SPEC section 7).
     generator = torch.Generator(device=device)
     if params.seed is None:
         generator.seed()
@@ -49,11 +66,13 @@ def generate(model, tokenizer, prompt: str, params: SamplingParams) -> str:
         for step in range(params.max_tokens):
             token_id = sample(logits, params, generator)
 
+            # A stop token ends the request and is not part of the text (SPEC section 8).
             if token_id in tokenizer.stop_token_ids:
                 break
 
             generated_ids.append(token_id)
 
+            # A stop string ends the request; it and everything after it are dropped.
             if params.stop:
                 text = tokenizer.decode(generated_ids)
                 cut = min(
@@ -82,14 +101,21 @@ def generate(model, tokenizer, prompt: str, params: SamplingParams) -> str:
 
 
 def generate_batch(
-    model,
-    tokenizer,
+    model: LlamaModel,
+    tokenizer: Tokenizer,
     prompts: list[str],
     params: SamplingParams,
-    kv_cache_manager,
-    kv_cache,
+    kv_cache_manager: KVCacheManager,
+    kv_cache: PagedKVCache,
 ) -> list[str]:
-    """Generate multiple requests using the paged KV cache (M4b)."""
+    """Generate several prompts as one static batch over the paged KV cache (SPEC section 9).
+
+    Request ids are 0 .. n-1 in prompt order. Step 1 prefills every request; each later step
+    decodes one token per live request. After every forward the manager is told how many
+    tokens each request has computed (D-031). Finished requests are freed at once; on an
+    exception every request still allocated is freed. Every step holds only prefills or only
+    decodes, so build_batch keeps the `live` order and logits row i belongs to live[i].
+    """
     device = next(model.parameters()).device
 
     prompt_ids = [tokenizer.encode(prompt) for prompt in prompts]
