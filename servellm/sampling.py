@@ -2,6 +2,8 @@ from dataclasses import dataclass, field
 
 import torch
 
+GREEDY_BELOW_TEMPERATURE = 1e-5
+
 
 @dataclass
 class SamplingParams:
@@ -36,7 +38,7 @@ def sample(
     if not 0 < params.top_p <= 1:
         raise ValueError("top_p must be in (0, 1]")
 
-    if params.temperature == 0:
+    if params.temperature < GREEDY_BELOW_TEMPERATURE:
         return int(torch.argmax(logits).item())
 
     logits = logits / params.temperature

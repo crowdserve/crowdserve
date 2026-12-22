@@ -7,6 +7,7 @@ leave at every step, and preempted requests resume by recompute (M8, D-039).
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Protocol
@@ -105,6 +106,7 @@ class LLMEngine:
         """Queue a request; returns its id (increasing from 0)."""
         if params.max_tokens < 1:
             raise ValueError("max_tokens must be at least 1")
+        _validate_sampling(params)
         if len(prompt_token_ids) >= self.config.max_model_len:
             raise ValueError("Prompt leaves no room for output within max_model_len")
 
@@ -152,6 +154,7 @@ class LLMEngine:
 
             ready = state.text
             if finish_reason is None:
+                ready = ready.rstrip("\ufffd")
                 ready = ready[: len(ready) - _stop_holdback(ready, state.params.stop)]
             new_text = ready[len(state.emitted_text) :]
             if new_text:
@@ -222,6 +225,19 @@ def generate(engine: LLMEngine, prompts: list[str], params: SamplingParams) -> l
                 if output.finished:
                     pending.discard(output.request_id)
     return [texts[request_id] for request_id in request_ids]
+
+
+def _validate_sampling(params: SamplingParams) -> None:
+    if not math.isfinite(params.temperature) or params.temperature < 0:
+        raise ValueError("temperature must be a finite number >= 0")
+    if not 0 < params.top_p <= 1:
+        raise ValueError("top_p must be in (0, 1]")
+    if params.top_k < -1:
+        raise ValueError("top_k must be >= -1")
+    if len(params.stop) > 4 or "" in params.stop:
+        raise ValueError("stop must hold at most 4 non-empty strings")
+    if params.seed is not None and not -(2**63) <= params.seed < 2**63:
+        raise ValueError("seed must fit in a signed 64-bit integer")
 
 
 def _stop_holdback(text: str, stop: list[str]) -> int:

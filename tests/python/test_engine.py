@@ -241,6 +241,75 @@ def test_abort_releases_the_request(tiny_checkpoint):
     assert stats["num_waiting"] == 0
 
 
+class ByteTokenizer:
+    stop_token_ids = frozenset({999})
+
+    def encode(self, text):
+        return list(text.encode())
+
+    def decode(self, token_ids):
+        return bytes(token_ids).decode("utf-8", errors="replace")
+
+
+def run_bytes(tiny_checkpoint, monkeypatch, data: bytes, **params) -> list[str]:
+    generated = iter(data)
+    monkeypatch.setattr(engine_module, "sample", lambda *args: next(generated))
+    engine = make_engine(tiny_checkpoint)
+    engine.tokenizer = ByteTokenizer()
+    engine.add_request([1000, 1001], SamplingParams(max_tokens=len(data), **params))
+    pieces = []
+    while engine.has_unfinished_requests():
+        pieces += [output.new_text for output in engine.step()]
+    return pieces
+
+
+def test_characters_split_across_tokens_are_returned_whole(tiny_checkpoint, monkeypatch):
+    text = "é € 😀!"
+    pieces = run_bytes(tiny_checkpoint, monkeypatch, text.encode())
+
+    assert "".join(pieces) == text
+    assert [piece for piece in pieces if piece] == list(text)
+
+    generated = iter(text.encode())
+    monkeypatch.setattr(engine_module, "sample", lambda *args: next(generated))
+    engine = make_engine(tiny_checkpoint)
+    engine.tokenizer = ByteTokenizer()
+    assert generate(engine, ["abc"], SamplingParams(max_tokens=len(text.encode()))) == [text]
+
+
+def test_split_characters_next_to_a_stop_string(tiny_checkpoint, monkeypatch):
+    pieces = run_bytes(tiny_checkpoint, monkeypatch, "a😀EéEND".encode(), stop=["END"])
+    assert "".join(pieces) == "a😀Eé"
+    assert all("\ufffd" not in piece for piece in pieces)
+
+
+def test_incomplete_character_at_the_end_is_returned(tiny_checkpoint, monkeypatch):
+    assert "".join(run_bytes(tiny_checkpoint, monkeypatch, "a😀".encode()[:3])) == "a\ufffd"
+
+
+INVALID_SAMPLING = [
+    {"temperature": -1.0},
+    {"temperature": float("nan")},
+    {"temperature": float("inf")},
+    {"top_p": 0.0},
+    {"top_p": 1.5},
+    {"top_p": float("nan")},
+    {"top_k": -2},
+    {"stop": ["a", "b", "c", "d", "e"]},
+    {"stop": [""]},
+    {"seed": 2**63},
+]
+
+
+@pytest.mark.parametrize("params", INVALID_SAMPLING)
+def test_add_request_rejects_invalid_sampling(tiny_checkpoint, params):
+    engine = make_engine(tiny_checkpoint)
+    with pytest.raises(ValueError):
+        engine.add_request([1000, 1001], SamplingParams(**params))
+    assert not engine.has_unfinished_requests()
+    assert engine.stats()["num_waiting"] == 0
+
+
 @pytest.mark.hf_weights
 def test_real_model_caching_on_equals_off_equals_m2(weights_dir):
     """SPEC section 12: three chat prompts sharing the system prompt, fp32 CPU, 32 tokens."""

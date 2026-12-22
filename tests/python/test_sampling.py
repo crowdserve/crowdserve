@@ -71,3 +71,9 @@ def test_accepts_batch_of_one():
 def test_rejects_batch_larger_than_one():
     with pytest.raises(ValueError):
         sample(torch.stack([LOGITS, LOGITS]), SamplingParams(temperature=0))
+
+
+def test_tiny_temperature_is_greedy():
+    logits = torch.tensor([1.0, 30.0, 2.0])
+    for temperature in (1e-320, 1e-40, 1e-6, 1e-5):
+        assert sample(logits, SamplingParams(temperature=temperature)) == 1

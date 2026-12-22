@@ -81,6 +81,19 @@ def test_bad_request_is_reported_and_others_continue(running):
     assert good.error is None
 
 
+def test_invalid_sampling_does_not_stop_other_requests(running):
+    good, bad, later = Collector(), Collector(), Collector()
+    running.submit([1000, 1001], SamplingParams(temperature=0, max_tokens=200), good)
+    running.submit([1000, 1001], SamplingParams(temperature=-1, max_tokens=4), bad)
+    assert bad.done.wait(TIMEOUT)
+    running.submit([1000, 1002], PARAMS, later)
+
+    assert good.done.wait(TIMEOUT)
+    assert later.done.wait(TIMEOUT)
+    assert isinstance(bad.error, ValueError)
+    assert (good.error, later.error) == (None, None)
+
+
 def test_abort_ends_callbacks_and_frees_blocks(never_stop, running):
     aborted, later = Collector(), Collector()
     handle = running.submit([1000, 1001], ENDLESS, aborted)
