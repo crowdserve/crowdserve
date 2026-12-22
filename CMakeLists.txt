@@ -21,6 +21,9 @@ pybind11_add_module(_runtime MODULE
     csrc/runtime/prefix_cache.cpp
     csrc/runtime/cache_evictor.cpp
     csrc/runtime/kv_cache_manager.cpp
+    csrc/runtime/request.cpp
+    csrc/runtime/scheduler.cpp
+    csrc/runtime/runtime.cpp
 )
 
 target_include_directories(_runtime PRIVATE
@@ -117,6 +120,26 @@ if(SERVELLM_BUILD_TESTS)
         GTest::gtest_main
     )
 
+    # Runtime (M7)
+    add_executable(test_runtime
+        tests/cpp/test_runtime.cpp
+        csrc/runtime/runtime.cpp
+        csrc/runtime/scheduler.cpp
+        csrc/runtime/request.cpp
+        csrc/runtime/kv_cache_manager.cpp
+        csrc/runtime/block_allocator.cpp
+        csrc/runtime/prefix_cache.cpp
+        csrc/runtime/cache_evictor.cpp
+    )
+
+    target_include_directories(test_runtime PRIVATE
+        csrc/runtime
+    )
+
+    target_link_libraries(test_runtime PRIVATE
+        GTest::gtest_main
+    )
+
     # --------------------------------------------------
     # Sanitizers
     # --------------------------------------------------
@@ -130,6 +153,7 @@ if(SERVELLM_BUILD_TESTS)
                 test_prefix_cache
                 test_cache_evictor
                 test_kv_cache_manager
+                test_runtime
             )
 
                 target_compile_options(${target} PRIVATE
@@ -161,5 +185,6 @@ if(SERVELLM_BUILD_TESTS)
     gtest_discover_tests(test_prefix_cache)
     gtest_discover_tests(test_cache_evictor)
     gtest_discover_tests(test_kv_cache_manager)
+    gtest_discover_tests(test_runtime)
 
 endif()
