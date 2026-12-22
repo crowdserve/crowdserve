@@ -5,7 +5,6 @@
 #include <unordered_set>
 
 namespace servellm {
-
 Scheduler::Scheduler(
     KVCacheManager& manager,
     PrefixCache& prefix_cache,
@@ -13,6 +12,7 @@ Scheduler::Scheduler(
     std::size_t num_blocks,
     std::size_t block_size,
     std::size_t max_model_len,
+    std::size_t max_num_batched_tokens,
     std::size_t max_num_seqs,
     bool enable_prefix_caching
 )
@@ -22,6 +22,7 @@ Scheduler::Scheduler(
       num_blocks_(num_blocks),
       block_size_(block_size),
       max_model_len_(max_model_len),
+      max_num_batched_tokens_(max_num_batched_tokens),
       max_num_seqs_(max_num_seqs),
       enable_prefix_caching_(enable_prefix_caching) {}
 
@@ -30,7 +31,6 @@ void Scheduler::add_request(
     const std::vector<std::int32_t>& prompt_token_ids,
     std::size_t max_new_tokens
 ) {
-    // Checked in this order (SPEC section 5, "Runtime (M7)").
     if (requests_.contains(request_id)) {
         throw std::invalid_argument("Request id already exists");
     }
@@ -67,10 +67,9 @@ SchedulerOutput Scheduler::schedule() {
 
     std::vector<Entry> entries;
 
-    if (running_.empty()) {
-        form_batch(entries);
-    } else {
-        grow_running(entries);
+    const bool preempted = decode_running(entries);
+    if (!preempted) {
+        admit_waiting(entries);
     }
 
     last_scheduled_.clear();
@@ -82,48 +81,115 @@ SchedulerOutput Scheduler::schedule() {
     return build_output(entries);
 }
 
-void Scheduler::form_batch(std::vector<Entry>& entries) {
-    // Static batch (D-037): arrival order, at most max_num_seqs, stop at the first request
-    // whose prompt blocks plus reservation do not fit.
+bool Scheduler::decode_running(std::vector<Entry>& entries) {
+    bool preempted = false;
+
+    for (std::size_t i = 0; i < running_.size(); ++i) {
+        const std::uint64_t request_id = running_[i];
+        bool has_slot = false;
+
+        while (true) {
+            const std::size_t evictor_before = evictor_.size();
+            has_slot = manager_.append_slot(request_id);
+
+            if (has_slot) {
+                counters_.num_evictions += evictor_before - evictor_.size();
+                break;
+            }
+            if (running_.size() == 1) {
+                throw std::runtime_error("The only running request cannot get a block");
+            }
+
+            const bool preempts_itself = running_.back() == request_id;
+            preempt_last();
+            preempted = true;
+
+            if (preempts_itself) {
+                break;
+            }
+        }
+
+        if (!has_slot) {
+            break;
+        }
+
+        const Request& request = requests_.at(request_id);
+
+        entries.push_back(Entry{
+            request_id,
+            false,
+            request.prompt_token_ids.size() + request.output_token_ids.size() - 1,
+            {request.output_token_ids.back()},
+            0,
+        });
+    }
+
+    return preempted;
+}
+
+void Scheduler::preempt_last() {
+    const std::uint64_t request_id = running_.back();
+    Request& request = requests_.at(request_id);
+
+    manager_.free_request(request_id);
+
+    request.status = RequestStatus::kWaiting;
+    request.num_cached_tokens = 0;
+    request.computed_tokens = 0;
+
+    running_.pop_back();
+    waiting_.push_front(request_id);
+    ++counters_.num_preemptions;
+}
+
+void Scheduler::admit_waiting(std::vector<Entry>& entries) {
+    std::size_t scheduled_tokens = entries.size();
+
     while (!waiting_.empty() && running_.size() < max_num_seqs_) {
         const std::uint64_t request_id = waiting_.front();
         Request& request = requests_.at(request_id);
-        const std::size_t prompt_len = request.prompt_token_ids.size();
+
+        std::vector<std::int32_t> tokens = request.prompt_token_ids;
+        tokens.insert(
+            tokens.end(),
+            request.output_token_ids.begin(),
+            request.output_token_ids.end()
+        );
 
         std::vector<BlockId> matched;
         if (enable_prefix_caching_) {
-            matched = prefix_cache_.match(request.prompt_token_ids);
+            matched = prefix_cache_.match(tokens);
 
-            // Always compute at least the last prompt token.
-            const std::size_t max_cached_blocks = (prompt_len - 1) / block_size_;
+            const std::size_t max_cached_blocks = (tokens.size() - 1) / block_size_;
             if (matched.size() > max_cached_blocks) {
                 matched.resize(max_cached_blocks);
             }
         }
 
-        const std::size_t prompt_blocks = blocks_for_tokens(prompt_len, block_size_);
-        const std::size_t total_blocks =
-            blocks_for_tokens(prompt_len + request.max_new_tokens, block_size_);
-        const std::size_t reserve = total_blocks - prompt_blocks;
+        const std::size_t cached_tokens = matched.size() * block_size_;
+        const std::size_t suffix_tokens = tokens.size() - cached_tokens;
 
-        // Matched blocks in the evictor leave it when referenced, so they count against
-        // free + cached like new blocks do.
+        if (scheduled_tokens + suffix_tokens > max_num_batched_tokens_) {
+            break;
+        }
+
         const auto hits_in_evictor = static_cast<std::size_t>(std::count_if(
             matched.begin(),
             matched.end(),
             [this](BlockId block_id) { return evictor_.contains(block_id); }
         ));
+        const std::size_t new_blocks =
+            blocks_for_tokens(tokens.size(), block_size_) - matched.size();
 
-        const std::size_t needed =
-            (prompt_blocks - matched.size()) + hits_in_evictor + reserve + total_reserved_;
-
-        if (!manager_.can_allocate(needed)) {
+        if (!manager_.can_allocate(new_blocks + hits_in_evictor)) {
             break;
         }
 
         const std::size_t evictor_before = evictor_.size();
 
-        if (!manager_.allocate_for_prefill(request_id, request.prompt_token_ids, matched)) {
+        if (!manager_.allocate_for_prefill(
+                request_id, tokens, matched, request.prompt_token_ids.size()
+            )) {
             throw std::runtime_error("allocate_for_prefill failed after the capacity check");
         }
 
@@ -134,14 +200,13 @@ void Scheduler::form_batch(std::vector<Entry>& entries) {
             if (!matched.empty()) {
                 ++counters_.prefix_cache_hits;
             }
-            counters_.reused_tokens += matched.size() * block_size_;
+            counters_.reused_tokens += cached_tokens;
         }
 
-        request.num_cached_tokens = matched.size() * block_size_;
-        request.computed_tokens = request.num_cached_tokens;
-        request.reserved_blocks = reserve;
+        request.num_cached_tokens = cached_tokens;
+        request.computed_tokens = cached_tokens;
         request.status = RequestStatus::kRunning;
-        total_reserved_ += reserve;
+        scheduled_tokens += suffix_tokens;
 
         waiting_.pop_front();
         running_.push_back(request_id);
@@ -149,48 +214,12 @@ void Scheduler::form_batch(std::vector<Entry>& entries) {
         entries.push_back(Entry{
             request_id,
             true,
-            request.num_cached_tokens,
+            cached_tokens,
             std::vector<std::int32_t>(
-                request.prompt_token_ids.begin() +
-                    static_cast<std::ptrdiff_t>(request.num_cached_tokens),
-                request.prompt_token_ids.end()
+                tokens.begin() + static_cast<std::ptrdiff_t>(cached_tokens),
+                tokens.end()
             ),
-            request.num_cached_tokens,
-        });
-    }
-}
-
-void Scheduler::grow_running(std::vector<Entry>& entries) {
-    // One decode per running request, in batch order.
-    for (const std::uint64_t request_id : running_) {
-        Request& request = requests_.at(request_id);
-
-        const std::size_t blocks_before = manager_.block_table(request_id).size();
-        const std::size_t evictor_before = evictor_.size();
-
-        if (!manager_.append_slot(request_id)) {
-            throw std::runtime_error("append_slot failed inside a reserved static batch");
-        }
-
-        counters_.num_evictions += evictor_before - evictor_.size();
-
-        if (manager_.block_table(request_id).size() > blocks_before) {
-            if (request.reserved_blocks == 0) {
-                throw std::runtime_error("Request used more blocks than it reserved");
-            }
-            --request.reserved_blocks;
-            --total_reserved_;
-        }
-
-        const std::size_t position =
-            request.prompt_token_ids.size() + request.output_token_ids.size() - 1;
-
-        entries.push_back(Entry{
-            request_id,
-            false,
-            position,
-            {request.output_token_ids.back()},
-            0,
+            cached_tokens,
         });
     }
 }
@@ -253,7 +282,6 @@ void Scheduler::update(
         throw std::invalid_argument("Need one sampled token per scheduled request");
     }
 
-    // Validate everything before changing state.
     std::unordered_set<std::uint64_t> finished;
     for (const std::uint64_t request_id : finished_request_ids) {
         const auto it = requests_.find(request_id);
@@ -268,7 +296,7 @@ void Scheduler::update(
     for (const std::uint64_t request_id : last_scheduled_) {
         const auto it = requests_.find(request_id);
         if (it == requests_.end()) {
-            continue;  // aborted after schedule(): its slot is ignored
+            continue;
         }
         const Request& request = it->second;
         if (request.output_token_ids.size() + 1 >= request.max_new_tokens &&
@@ -284,7 +312,6 @@ void Scheduler::update(
         }
         Request& request = it->second;
 
-        // Everything up to and including this step's last position now has K/V.
         const std::size_t computed =
             request.prompt_token_ids.size() + request.output_token_ids.size();
         manager_.register_completed_blocks(request.id, computed);
@@ -293,9 +320,7 @@ void Scheduler::update(
     }
 
     for (const std::uint64_t request_id : finished_request_ids) {
-        Request& request = requests_.at(request_id);
         manager_.free_request(request_id);
-        total_reserved_ -= request.reserved_blocks;
         running_.erase(std::find(running_.begin(), running_.end(), request_id));
         requests_.erase(request_id);
     }
@@ -306,14 +331,13 @@ void Scheduler::update(
 void Scheduler::abort(std::uint64_t request_id) {
     const auto it = requests_.find(request_id);
     if (it == requests_.end()) {
-        return;  // unknown or already finished
+        return;
     }
 
     if (it->second.status == RequestStatus::kWaiting) {
         waiting_.erase(std::find(waiting_.begin(), waiting_.end(), request_id));
     } else {
         manager_.free_request(request_id);
-        total_reserved_ -= it->second.reserved_blocks;
         running_.erase(std::find(running_.begin(), running_.end(), request_id));
     }
 
@@ -332,4 +356,4 @@ const SchedulerCounters& Scheduler::counters() const noexcept {
     return counters_;
 }
 
-}  // namespace servellm
+}

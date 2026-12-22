@@ -84,23 +84,18 @@ def paged_attention(
 
         physical_blocks = block_tables[request_idx, :num_blocks_needed]
 
-        # Gather only the blocks belonging to this request's context.
         request_k = key_cache[physical_blocks]
         request_v = value_cache[physical_blocks]
 
-        # Flatten physical blocks into one logical sequence.
         request_k = request_k.reshape(-1, num_kv_heads, head_dim)
         request_v = request_v.reshape(-1, num_kv_heads, head_dim)
 
-        # Discard unused positions in the final block.
         request_k = request_k[:context_len]
         request_v = request_v[:context_len]
 
-        # Expand grouped-query attention KV heads to query-head count.
         request_k = request_k.repeat_interleave(num_kv_groups, dim=1)
         request_v = request_v.repeat_interleave(num_kv_groups, dim=1)
 
-        # SDPA expects [batch, heads, sequence, head_dim].
         request_q = request_q.transpose(0, 1).unsqueeze(0)
         request_k = request_k.transpose(0, 1).unsqueeze(0)
         request_v = request_v.transpose(0, 1).unsqueeze(0)
@@ -117,7 +112,6 @@ def paged_attention(
             scale=scale,
         )
 
-        # Restore [query_len, num_heads, head_dim].
         output[query_start:query_end] = request_output.squeeze(0).transpose(0, 1)
 
     return output

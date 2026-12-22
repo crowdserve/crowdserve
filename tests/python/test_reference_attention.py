@@ -60,7 +60,6 @@ def test_paged_attention_matches_contiguous_attention():
     num_kv_heads = 2
     head_dim = 3
 
-    # Physical blocks 2 and 0 store logical blocks 0 and 1.
     key_cache = torch.randn(4, block_size, num_kv_heads, head_dim)
     value_cache = torch.randn_like(key_cache)
 
@@ -76,7 +75,6 @@ def test_paged_attention_matches_contiguous_attention():
         block_size=block_size,
     )
 
-    # Reference logical KV sequence, reconstructed from physical blocks.
     contiguous_k = key_cache[torch.tensor([2, 0])].reshape(-1, num_kv_heads, head_dim)[:context_len]
     contiguous_v = value_cache[torch.tensor([2, 0])].reshape(-1, num_kv_heads, head_dim)[
         :context_len
@@ -126,8 +124,6 @@ def test_paged_attention_handles_mixed_prefill_and_decode():
     key_cache = torch.randn(6, block_size, num_kv_heads, head_dim)
     value_cache = torch.randn_like(key_cache)
 
-    # Request 0: prefill, 3 query tokens, 6-token context.
-    # Request 1: decode, 1 query token, 5-token context.
     q = torch.randn(4, num_heads, head_dim)
 
     metadata = AttentionMetadata(
@@ -207,7 +203,6 @@ def test_paged_attention_never_reads_padded_blocks():
     key_cache = torch.randn(4, block_size, num_kv_heads, head_dim)
     value_cache = torch.randn_like(key_cache)
 
-    # The final physical block is deliberately poisoned.
     key_cache[-1].fill_(float("nan"))
     value_cache[-1].fill_(float("nan"))
 
@@ -231,7 +226,6 @@ def test_paged_attention_never_reads_padded_blocks():
 
     assert torch.isfinite(actual).all()
 
-    # Build the expected result using only the two valid physical blocks.
     k = key_cache[[1, 2]].reshape(-1, num_kv_heads, head_dim)[:context_len]
     v = value_cache[[1, 2]].reshape(-1, num_kv_heads, head_dim)[:context_len]
 
@@ -293,7 +287,6 @@ def test_paged_pipeline_matches_contiguous_attention_with_real_manager():
         manager = rt.KVCacheManager(
             pool, allocator, rt.PrefixCache(pool, namespace), rt.CacheEvictor(), BLOCK_SIZE
         )
-        # Take some blocks first so request block ids are not 0, 1, 2, ...
         allocator.allocate(rng.randint(1, 9))
 
         key_cache = torch.zeros(num_blocks, BLOCK_SIZE, num_kv_heads, head_dim)
@@ -306,7 +299,6 @@ def test_paged_pipeline_matches_contiguous_attention_with_real_manager():
             keys[request_id] = torch.randn(length, num_kv_heads, head_dim, generator=gen)
             values[request_id] = torch.randn(length, num_kv_heads, head_dim, generator=gen)
 
-            # Positions 0 .. done-1 were computed in an earlier step; the rest run now.
             query_len = rng.randint(1, length)
             done = length - query_len
             if done:
@@ -323,7 +315,6 @@ def test_paged_pipeline_matches_contiguous_attention_with_real_manager():
                 ScheduledRequest(request_id, [0] * query_len, done, query_len > 1 or done == 0)
             )
 
-        # Blocks no request owns are poisoned, so any stray read shows up as NaN.
         owned = {b for r in range(len(lengths)) for b in manager.block_table(r)}
         for block in range(num_blocks):
             if block not in owned:

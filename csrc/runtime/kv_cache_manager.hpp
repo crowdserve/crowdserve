@@ -8,11 +8,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
 namespace servellm {
-
 class KVCacheManager {
 public:
     KVCacheManager(
@@ -27,8 +27,9 @@ public:
 
     bool allocate_for_prefill(
         std::uint64_t request_id,
-        const std::vector<std::int32_t>& prompt_token_ids,
-        const std::vector<BlockId>& cached_block_ids
+        const std::vector<std::int32_t>& token_ids,
+        const std::vector<BlockId>& cached_block_ids,
+        std::optional<std::size_t> num_prompt_tokens = std::nullopt
     );
 
     void register_completed_blocks(
@@ -72,4 +73,4 @@ private:
     std::unordered_map<std::uint64_t, RequestState> requests_;
 };
 
-}  // namespace servellm
+}

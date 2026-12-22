@@ -6,17 +6,13 @@
 #include <stdexcept>
 
 namespace servellm {
-
 BlockAllocator::BlockAllocator(BlockPool& pool) : pool_(pool) {}
 
 std::vector<BlockId> BlockAllocator::allocate(std::size_t count) {
-    // Phase 1: Check whether enough blocks are available.
     if (count > pool_.free_blocks_.size()) {
         throw std::runtime_error("Insufficient free blocks!!");
     }
 
-    // Phase 2: Preflight every block that this allocation would select.
-    // The free list is LIFO, so selection starts at the back.
     constexpr std::uint32_t max_generation =
         std::numeric_limits<std::uint32_t>::max();
 
@@ -31,12 +27,9 @@ std::vector<BlockId> BlockAllocator::allocate(std::size_t count) {
         }
     }
 
-    // Prepare result storage before modifying the pool.
     std::vector<BlockId> result;
     result.reserve(count);
 
-    // Phase 3: All selected blocks passed preflight.
-    // It is now safe to mutate the pool.
     for (std::size_t i = 0; i < count; ++i) {
         const BlockId id = pool_.free_blocks_.back();
         pool_.free_blocks_.pop_back();
@@ -50,9 +43,7 @@ std::vector<BlockId> BlockAllocator::allocate(std::size_t count) {
     return result;
 }
 
-
 void BlockAllocator::free(const std::vector<BlockId>& block_ids) {
-    // Phase 1: Validate the entire batch.
     for (std::size_t i = 0; i < block_ids.size(); ++i) {
         const BlockId id = block_ids[i];
 
@@ -71,7 +62,6 @@ void BlockAllocator::free(const std::vector<BlockId>& block_ids) {
         }
     }
 
-    // Phase 2: No block can be freed while referenced.
     for (BlockId id : block_ids) {
         if (pool_.ref_counts_[id] != 0) {
             throw std::runtime_error(
@@ -80,7 +70,6 @@ void BlockAllocator::free(const std::vector<BlockId>& block_ids) {
         }
     }
 
-    // Phase 3: Mutate only after all validation succeeds.
     pool_.free_blocks_.reserve(
         pool_.free_blocks_.size() + block_ids.size()
     );
@@ -91,9 +80,8 @@ void BlockAllocator::free(const std::vector<BlockId>& block_ids) {
     }
 }
 
-
 std::size_t BlockAllocator::free_count() const noexcept {
     return pool_.free_blocks_.size();
 }
 
-}  // namespace servell
+}

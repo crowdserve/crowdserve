@@ -13,7 +13,6 @@ if TYPE_CHECKING:
     from servellm.config import EngineConfig
     from servellm.model.llama import LlamaModel
 
-# Tokens per KV block, fixed by D-014; the KVCacheManager and EngineConfig reject any other value.
 BLOCK_SIZE = 16
 
 

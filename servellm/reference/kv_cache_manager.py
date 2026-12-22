@@ -51,30 +51,33 @@ class KVCacheManager:
             if not self.prefix_cache.is_registered(victim):
                 raise RuntimeError("Cached block has no PrefixCache registration")
 
-            # Remove the hash before returning the block to the free list.
             self.prefix_cache.unregister_block(victim)
             self.allocator.free([victim])
 
     def allocate_for_prefill(
         self,
         request_id: int,
-        prompt_token_ids: list[int],
+        token_ids: list[int],
         cached_block_ids: list[int],
+        num_prompt_tokens: int | None = None,
     ) -> bool:
         if request_id in self._requests:
             raise RuntimeError("Request already exists")
 
+        if num_prompt_tokens is None:
+            num_prompt_tokens = len(token_ids)
+        if num_prompt_tokens > len(token_ids):
+            raise ValueError("num_prompt_tokens exceeds the number of tokens")
+
         block_size = self._block_size
-        prompt_size = len(prompt_token_ids)
+        prompt_size = len(token_ids)
         prompt_blocks = (prompt_size + block_size - 1) // block_size
 
-        # Always leave at least the final prompt token to be computed.
         max_cached_blocks = 0 if prompt_size == 0 else (prompt_size - 1) // block_size
 
         if len(cached_block_ids) > max_cached_blocks:
             raise ValueError("Cached prefix must leave at least one prompt token to compute")
 
-        # Validate the cached prefix before changing references or LRU state.
         seen: set[int] = set()
         cached_blocks_to_reactivate = 0
 
@@ -105,26 +108,23 @@ class KVCacheManager:
 
         new_blocks = prompt_blocks - len(cached_block_ids)
 
-        # Reactivated cache hits leave the evictor, so they count against capacity.
         if not self.can_allocate(new_blocks + cached_blocks_to_reactivate):
             return False
 
         state = _RequestState(
             block_table=list(cached_block_ids),
-            prompt_token_ids=list(prompt_token_ids),
+            prompt_token_ids=list(token_ids[:num_prompt_tokens]),
             computed_tokens=len(cached_block_ids) * block_size,
             num_cached_tokens=len(cached_block_ids) * block_size,
         )
         self._requests[request_id] = state
 
-        # R2: reference the cached prefix before allocating the suffix.
         for block_id in cached_block_ids:
             if self.evictor.contains(block_id):
                 self.evictor.remove(block_id)
 
             self.pool.incref(block_id, self.pool.generation(block_id))
 
-        # Evict only the shortfall after using already-free blocks.
         blocks_to_evict = max(0, new_blocks - self.allocator.free_count())
         self._evict_blocks(blocks_to_evict)
 
@@ -150,15 +150,12 @@ class KVCacheManager:
             request.computed_tokens = computed_tokens
             return
 
-        # D-015: only complete blocks wholly inside the original prompt.
         eligible_tokens = min(computed_tokens, len(request.prompt_token_ids))
         complete_prompt_blocks = eligible_tokens // self._block_size
 
-        # Parent to child.
         for i in range(complete_prompt_blocks):
             block_id = request.block_table[i]
 
-            # Matched prefix blocks are already registered.
             if self.prefix_cache.is_registered(block_id):
                 continue
 
@@ -177,7 +174,6 @@ class KVCacheManager:
             )
 
             if not registered:
-                # R3: do not register descendants of a duplicate block.
                 request.registration_stopped = True
                 break
 
@@ -189,7 +185,6 @@ class KVCacheManager:
         if request is None:
             raise RuntimeError("Unknown request ID")
 
-        # The next token position determines the required block.
         required_block = request.computed_tokens // self._block_size
 
         if required_block < len(request.block_table):
@@ -198,7 +193,6 @@ class KVCacheManager:
         if required_block != len(request.block_table):
             raise RuntimeError("Request block table is inconsistent with computed token count")
 
-        # R4: check capacity before evicting anything.
         if not self.can_allocate(1):
             return False
 
@@ -217,18 +211,16 @@ class KVCacheManager:
         if request is None:
             raise RuntimeError("Unknown request ID")
 
-        # R1: release blocks tail first.
         for block_id in reversed(request.block_table):
             remaining = self.pool.decref(block_id, self.pool.generation(block_id))
 
-            # Another request still references this block.
             if remaining != 0:
                 continue
 
             if self.prefix_cache.is_registered(block_id):
-                self.evictor.add(block_id)  # ACTIVE -> CACHED
+                self.evictor.add(block_id)
             else:
-                self.allocator.free([block_id])  # ACTIVE -> FREE
+                self.allocator.free([block_id])
 
         del self._requests[request_id]
 

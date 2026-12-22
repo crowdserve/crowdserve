@@ -276,7 +276,6 @@ def test_generation_overflow_preserves_entire_allocation():
     pool = PyBlockPool(3)
     allocator = PyBlockAllocator(pool)
 
-    # LIFO allocation order would be 2, 1, 0.
     pool.generations[1] = UINT32_MAX
 
     free_blocks_before = pool.free_blocks.copy()
@@ -289,11 +288,6 @@ def test_generation_overflow_preserves_entire_allocation():
     assert pool.free_blocks == free_blocks_before
     assert pool.allocated == allocated_before
     assert pool.generations == generations_before
-
-
-# ==================================================
-# M6: REFERENCE COUNTING TESTS
-# ==================================================
 
 
 def test_reference_count_lifecycle_differential():
@@ -359,14 +353,12 @@ def test_reference_count_prevents_free_differential():
 
     assert_same_state(cpp_pool, cpp_allocator, py_pool, py_allocator)
 
-    # One referenced block must prevent the entire batch from being freed.
     with pytest.raises(RuntimeError):
         cpp_allocator.free(cpp_ids)
 
     with pytest.raises(RuntimeError):
         py_allocator.free(py_ids)
 
-    # Both blocks must remain allocated after the failed operation.
     assert_same_state(cpp_pool, cpp_allocator, py_pool, py_allocator)
 
     assert cpp_pool.is_allocated(cpp_ids[0])
@@ -474,6 +466,5 @@ def test_reference_count_overflow_in_python_reference():
 
     assert pool.ref_count(block_id, generation) == UINT32_MAX
 
-    # Restore state for cleanup.
     pool.ref_counts[block_id] = 0
     allocator.free(ids)

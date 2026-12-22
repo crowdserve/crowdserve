@@ -1,15 +1,17 @@
 """M7b: LLMEngine over the C++ Runtime on the tiny model (SPEC sections 9 and 12, D-037)."""
 
 import pytest
+import torch
 from test_generation import IdTokenizer
 
 import servellm.engine as engine_module
+import servellm.generation as generation_module
 from servellm.config import EngineConfig
 from servellm.engine import LLMEngine, generate
 from servellm.generation import generate as m2_generate
 from servellm.sampling import SamplingParams
 
-PREFIX = list(range(1000, 1040))  # 40 shared tokens: blocks 0-1 are shareable
+PREFIX = list(range(1000, 1040))
 SUFFIX_LENGTHS = [3, 9, 17, 1, 25]
 
 
@@ -20,11 +22,13 @@ def prompts() -> list[str]:
     ]
 
 
-def make_engine(tiny_checkpoint, caching=True, max_num_seqs=2, max_model_len=4096) -> LLMEngine:
+def make_engine(
+    tiny_checkpoint, caching=True, max_num_seqs=2, max_model_len=4096, num_blocks=256
+) -> LLMEngine:
     config = EngineConfig(
         model_path=str(tiny_checkpoint),
         device="cpu",
-        num_blocks=256,
+        num_blocks=num_blocks,
         max_num_seqs=max_num_seqs,
         max_model_len=max_model_len,
         enable_prefix_caching=caching,
@@ -49,8 +53,6 @@ class RecordingRuntime:
 
 
 def test_caching_on_equals_caching_off_equals_m2(tiny_checkpoint):
-    # SPEC section 12: identical token ids over 32 tokens; max_num_seqs=2 spreads the five
-    # prompts over three static batches, so the later batches hit the shared prefix.
     params = SamplingParams(temperature=0, max_tokens=32)
 
     cached = make_engine(tiny_checkpoint, caching=True)
@@ -81,9 +83,86 @@ def test_prefill_computes_only_the_uncached_suffix(tiny_checkpoint):
 
     total_prompt_tokens = sum(len(PREFIX) + n for n in SUFFIX_LENGTHS)
     assert stats["reused_tokens"] > 0
-    assert later_hits == 3  # batches 2 and 3 reuse blocks 0-1
+    assert later_hits == 3
     assert prefill_tokens == total_prompt_tokens - stats["reused_tokens"]
     assert stats["active_blocks"] == 0
+
+
+def concurrent_prompts(count: int = 40) -> list[str]:
+    lengths = [5, 16, 17, 40, 31, 1, 48, 23]
+    return [
+        " ".join(map(str, range(1000 + 60 * i, 1000 + 60 * i + lengths[i % len(lengths)])))
+        for i in range(count)
+    ]
+
+
+@pytest.fixture(scope="module")
+def concurrent_expected(tiny_checkpoint):
+    model = make_engine(tiny_checkpoint).model
+    params = SamplingParams(temperature=0, max_tokens=32)
+    return [m2_generate(model, IdTokenizer(), prompt, params) for prompt in concurrent_prompts()]
+
+
+@pytest.mark.parametrize(("num_blocks", "preempts"), [(256, False), (20, True)])
+def test_forty_concurrent_requests_match_m2(
+    tiny_checkpoint, concurrent_expected, num_blocks, preempts
+):
+    engine = make_engine(tiny_checkpoint, max_num_seqs=40, num_blocks=num_blocks)
+    params = SamplingParams(temperature=0, max_tokens=32)
+
+    assert generate(engine, concurrent_prompts(), params) == concurrent_expected
+    stats = engine.stats()
+    assert (stats["num_preemptions"] > 0) == preempts
+    assert stats["active_blocks"] == 0
+
+
+def test_requests_added_while_others_run_match_m2(tiny_checkpoint, concurrent_expected):
+    engine = make_engine(tiny_checkpoint, max_num_seqs=8, num_blocks=20)
+    params = SamplingParams(temperature=0, max_tokens=32)
+    waiting = concurrent_prompts()
+    texts = {}
+
+    while waiting or engine.has_unfinished_requests():
+        if waiting:
+            request_id = engine.add_request(IdTokenizer().encode(waiting.pop(0)), params)
+            texts[request_id] = ""
+        for output in engine.step():
+            texts[output.request_id] += output.new_text
+
+    assert [texts[i] for i in sorted(texts)] == concurrent_expected
+    assert engine.stats()["num_preemptions"] > 0
+
+
+def test_mixed_length_batch_logits_match_m2_at_every_step(tiny_checkpoint, monkeypatch):
+    engine = make_engine(tiny_checkpoint, max_num_seqs=4)
+    params = SamplingParams(temperature=0, max_tokens=32)
+    prompts = concurrent_prompts(4)
+    original_sample = engine_module.sample
+
+    def capture(captured):
+        def sample(logits, sampling_params, generator):
+            captured.append(logits.detach().clone())
+            token_id = original_sample(logits, sampling_params, generator)
+            return 0 if token_id in IdTokenizer.stop_token_ids else token_id
+
+        return sample
+
+    reference = []
+    for prompt in prompts:
+        reference.append([])
+        monkeypatch.setattr(generation_module, "sample", capture(reference[-1]))
+        m2_generate(engine.model, IdTokenizer(), prompt, params)
+
+    batched = []
+    monkeypatch.setattr(engine_module, "sample", capture(batched))
+    generate(engine, prompts, params)
+
+    assert len(batched) == 4 * 32
+    for step in range(32):
+        for row in range(4):
+            torch.testing.assert_close(
+                batched[4 * step + row], reference[row][step], rtol=0, atol=1e-4
+            )
 
 
 def test_step_reports_each_scheduled_request(tiny_checkpoint, monkeypatch):
@@ -142,7 +221,7 @@ def test_add_request_checks_and_clamps_max_tokens(tiny_checkpoint, monkeypatch):
         outputs += engine.step()
 
     assert outputs[-1].finish_reason == "length"
-    assert outputs[-1].completion_tokens == 4  # clamped to 64 - 60
+    assert outputs[-1].completion_tokens == 4
 
 
 def test_abort_releases_the_request(tiny_checkpoint):
@@ -212,3 +291,28 @@ def test_real_model_caching_on_equals_off_equals_m2(weights_dir):
 
     assert cached_stats["reused_tokens"] > 0
     assert cached_texts == uncached_texts == expected
+
+
+@pytest.mark.hf_weights
+def test_real_model_concurrent_requests_with_preemption_match_m2(weights_dir):
+    from servellm.tokenizer import Tokenizer
+
+    engine = LLMEngine(
+        EngineConfig(model_path=str(weights_dir), device="cpu", num_blocks=12, max_num_seqs=8),
+        tokenizer=Tokenizer(str(weights_dir)),
+    )
+    prompts = [
+        "The capital of France is",
+        "Three prime numbers are",
+        "Water boils at",
+        "The opposite of hot is",
+        "A short poem about rain:",
+        "The first president of the United States was",
+        "In Python, a list is",
+        "The largest planet in the solar system is",
+    ]
+    params = SamplingParams(temperature=0, max_tokens=32)
+    expected = [m2_generate(engine.model, engine.tokenizer, p, params) for p in prompts]
+
+    assert generate(engine, prompts, params) == expected
+    assert engine.stats()["num_preemptions"] > 0

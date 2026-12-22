@@ -4,7 +4,6 @@ IM_START = 151644
 
 
 def test_stop_tokens_come_from_generation_config(tokenizer_dir):
-    # SPEC section 8: expected 151645 (<|im_end|>) and 151643 (<|endoftext|>).
     assert Tokenizer(str(tokenizer_dir)).stop_token_ids == {151645, 151643}
 
 
@@ -22,5 +21,5 @@ def test_apply_chat_adds_template_and_generation_prompt(tokenizer_dir):
     ids = tokenizer.apply_chat([{"role": "user", "content": "What is the capital of France?"}])
 
     assert isinstance(ids, list) and all(isinstance(i, int) for i in ids)
-    assert ids.count(IM_START) == 3  # system (default), user, assistant
+    assert ids.count(IM_START) == 3
     assert tokenizer.decode(ids[-3:]).strip() == "assistant"

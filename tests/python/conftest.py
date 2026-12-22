@@ -4,7 +4,6 @@ import pytest
 import torch
 from transformers import Qwen2Config, Qwen2ForCausalLM
 
-# Tiny test model, SPEC section 2: random weights (seed 0), real vocabulary size.
 TINY = {
     "hidden_size": 64,
     "num_hidden_layers": 2,
@@ -18,8 +17,6 @@ TINY = {
     "max_position_embeddings": 4096,
 }
 
-# Wider than Hugging Face's default init (0.02) so greedy output varies from token to token;
-# with the default, a random tiny model repeats one token forever and comparisons say little.
 INIT_STD = 0.2
 
 

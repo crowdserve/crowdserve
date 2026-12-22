@@ -5,7 +5,6 @@ class CacheEvictor:
     """LRU collection of cached, unreferenced physical blocks."""
 
     def __init__(self) -> None:
-        # Oldest entry first, newest entry last.
         self._blocks: OrderedDict[int, None] = OrderedDict()
 
     def add(self, block_id: int) -> None:

@@ -79,7 +79,6 @@ def test_reads_sharded_checkpoints(tiny_checkpoint, tmp_path):
 
 @pytest.mark.hf_weights
 def test_real_model_logits_match_transformers(weights_dir):
-    # SPEC section 12: fp32, max abs logit difference <= 1e-3, "The capital of France is".
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(str(weights_dir), local_files_only=True)

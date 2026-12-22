@@ -154,7 +154,6 @@ def test_randomized_differential_operations():
             block_id = rng.randrange(num_blocks)
 
             if action == 0:
-                # Add.
                 if block_id in model:
                     with pytest.raises(RuntimeError):
                         cpp.add(block_id)
@@ -167,7 +166,6 @@ def test_randomized_differential_operations():
                     model.append(block_id)
 
             elif action == 1:
-                # Remove.
                 if block_id not in model:
                     with pytest.raises(RuntimeError):
                         cpp.remove(block_id)
@@ -180,7 +178,6 @@ def test_randomized_differential_operations():
                     model.remove(block_id)
 
             elif action == 2:
-                # Pop LRU.
                 if not model:
                     with pytest.raises(RuntimeError):
                         cpp.pop_lru()
@@ -194,7 +191,6 @@ def test_randomized_differential_operations():
                     assert py.pop_lru() == expected
 
             else:
-                # Contains.
                 expected = block_id in model
 
                 assert cpp.contains(block_id) == expected

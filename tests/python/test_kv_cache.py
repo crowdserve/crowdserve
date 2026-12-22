@@ -7,7 +7,7 @@ from servellm.generation import generate
 from servellm.model.llama import LlamaModel, causal_mask
 from servellm.sampling import SamplingParams
 
-TOLERANCE = 1e-4  # SPEC section 12, tiny fp32 model
+TOLERANCE = 1e-4
 
 
 def tiny_model(tiny_config, tiny_hf) -> LlamaModel:
@@ -41,7 +41,6 @@ def test_decode_logits_match_no_cache_at_every_step(tiny_config, tiny_hf):
 
 
 def test_multi_token_step_after_cached_prefix_matches_no_cache(tiny_config, tiny_hf):
-    # The shape of M7's suffix-only prefill: 8 new tokens attending over 16 cached ones.
     model = tiny_model(tiny_config, tiny_hf)
     ids = torch.arange(1000, 1024)
 
@@ -55,7 +54,6 @@ def test_multi_token_step_after_cached_prefix_matches_no_cache(tiny_config, tiny
 
 
 def test_greedy_matches_hugging_face_for_120_tokens(tiny_config, tiny_hf):
-    # PLAN M2 done-when: greedy output identical to Hugging Face for 100+ tokens.
     text = generate(
         tiny_model(tiny_config, tiny_hf),
         IdTokenizer(),

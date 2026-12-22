@@ -4,8 +4,6 @@ from pathlib import Path
 import pytest
 import torch
 
-# D-033: tests marked hf_weights read the real Qwen2.5-0.5B-Instruct checkpoint from the
-# directory in SERVELLM_WEIGHTS and are skipped when it is unset (as in CI).
 WEIGHTS_ENV = "SERVELLM_WEIGHTS"
 TOKENIZER_REPO = "Qwen/Qwen2.5-0.5B-Instruct"
 TOKENIZER_FILES = [

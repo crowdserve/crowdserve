@@ -1,12 +1,10 @@
 import torch
-import torch.nn.functional as F  # functional import
+import torch.nn.functional as F
 from torch import nn
 
-# M2: one (key_cache, value_cache) pair per layer (D-035).
 KVCache = list[tuple[torch.Tensor, torch.Tensor]]
 
 
-# rms norm block
 class RMSNorm(nn.Module):
     def __init__(self, hidden_size: int, eps: float = 1e-6):
         super().__init__()
@@ -25,13 +23,10 @@ class RMSNorm(nn.Module):
         return self.weight * x.to(input_dtype)
 
 
-# TODO(M1): Basic RoPE implementation for Qwen2.5.
-# TODO(Future): Extend to support additional RoPE variants if required.
 class RotaryEmbedding(nn.Module):
     def __init__(self, head_dim: int, rope_theta: float = 1000000.0):
         super().__init__()
         self.head_dim = head_dim
-        # Calculate inverse frequencies
         inv_freq = 1.0 / (rope_theta ** (torch.arange(0, head_dim, 2).float() / head_dim))
         self.register_buffer("inv_freq", inv_freq, persistent=False)
 
@@ -76,7 +71,6 @@ def causal_mask(num_queries: int, num_keys: int, device: torch.device) -> torch.
     return key_pos <= query_pos
 
 
-# grouped query attention(gqa)
 class Attention(nn.Module):
     def __init__(self, config):
         super().__init__()
@@ -87,14 +81,12 @@ class Attention(nn.Module):
         self.head_dim = getattr(config, "head_dim", self.hidden_size // self.num_heads)
         self.num_kv_groups = self.num_heads // self.num_kv_heads
 
-        # Query, Key and Value projections
         self.q_proj = nn.Linear(self.hidden_size, self.num_heads * self.head_dim, bias=True)
 
         self.k_proj = nn.Linear(self.hidden_size, self.num_kv_heads * self.head_dim, bias=True)
 
         self.v_proj = nn.Linear(self.hidden_size, self.num_kv_heads * self.head_dim, bias=True)
 
-        # Output projection
         self.o_proj = nn.Linear(self.num_heads * self.head_dim, self.hidden_size, bias=False)
 
         self.rotary_emb = RotaryEmbedding(self.head_dim, config.rope_theta)
@@ -109,7 +101,6 @@ class Attention(nn.Module):
         attn_metadata=None,
     ) -> torch.Tensor:
 
-        # M4 paged path: x is [T, hidden_size], without a batch dimension.
         if attn_metadata is not None:
             from servellm.kernels.reference import paged_attention, write_kv
 
@@ -117,14 +108,12 @@ class Attention(nn.Module):
             k = self.k_proj(x).view(-1, self.num_kv_heads, self.head_dim)
             v = self.v_proj(x).view(-1, self.num_kv_heads, self.head_dim)
 
-            # RoPE expects [batch, heads, sequence, head_dim].
             q = q.transpose(0, 1).unsqueeze(0)
             k = k.transpose(0, 1).unsqueeze(0)
 
             cos, sin = self.rotary_emb(positions)
             q, k = apply_rotary_pos_emb(q, k, cos, sin)
 
-            # Return to [T, heads, head_dim] for the reference kernels.
             q = q.squeeze(0).transpose(0, 1).contiguous()
             k = k.squeeze(0).transpose(0, 1).contiguous()
 
@@ -147,7 +136,6 @@ class Attention(nn.Module):
             attn_output = attn_output.reshape(-1, self.num_heads * self.head_dim)
             return self.o_proj(attn_output)
 
-        # M1/M2 path remains unchanged.
         batch_size, seq_len, _ = x.shape
 
         q = self.q_proj(x)
@@ -247,15 +235,12 @@ class LlamaBackbone(nn.Module):
     def __init__(self, config):
         super().__init__()
 
-        # Convert token IDs into hidden-dimensional vectors
         self.embed_tokens = nn.Embedding(config.vocab_size, config.hidden_size)
 
-        # Stack all transformer blocks
         self.layers = nn.ModuleList(
             [TransformerBlock(config) for _ in range(config.num_hidden_layers)]
         )
 
-        # Final normalization
         self.norm = RMSNorm(config.hidden_size, config.rms_norm_eps)
 
     def forward(
@@ -305,7 +290,6 @@ class LlamaModel(nn.Module):
 
         self.lm_head = nn.Linear(config.hidden_size, config.vocab_size, bias=False)
 
-        # Tie output weights to input embedding weights
         self.lm_head.weight = self.model.embed_tokens.weight
 
     def allocate_kv_cache(self, max_seq_len: int) -> KVCache:
@@ -363,7 +347,6 @@ class LlamaModel(nn.Module):
                 attn_metadata=attn_metadata,
             )
 
-            # One logit vector per request, from its final query token.
             last_token_indices = attn_metadata.query_start_loc[1:] - 1
             last_hidden_states = hidden_states[last_token_indices]
 

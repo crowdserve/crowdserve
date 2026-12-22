@@ -1,6 +1,3 @@
-// M7a: Runtime and static scheduler (SPEC sections 5 and 12, D-037). The Python tests in
-// tests/python/test_runtime_scheduler.py cover the same rules in more detail; these run the
-// core cases under ASan/UBSan.
 
 #include "runtime.hpp"
 
@@ -19,7 +16,6 @@
 
 namespace servellm {
 namespace {
-
 constexpr std::size_t kBlockSize = 16;
 constexpr std::uint64_t kNamespaceHash = 123456789ULL;
 
@@ -131,6 +127,25 @@ TEST(RuntimeTest, SharedPrefixIsReusedAfterTheFirstRequestFinishes) {
     EXPECT_EQ(runtime.stats().at("reused_tokens"), 32U);
 }
 
+TEST(RuntimeTest, NewestRequestIsPreemptedAndResumes) {
+    Runtime runtime = make_runtime(3);
+    runtime.add_request(1, make_tokens(17), 10);
+    runtime.add_request(2, make_tokens(16, 2000), 10);
+    runtime.schedule();
+    runtime.update({50, 60}, {});
+
+    const SchedulerOutput squeezed = runtime.schedule();
+    EXPECT_EQ(squeezed.request_ids, std::vector<std::uint64_t>{1});
+    EXPECT_EQ(runtime.stats().at("num_preemptions"), 1U);
+    runtime.update({51}, {1});
+
+    const SchedulerOutput resumed = runtime.schedule();
+    EXPECT_EQ(resumed.request_ids, std::vector<std::uint64_t>{2});
+    EXPECT_EQ(resumed.num_cached_tokens, std::vector<std::int32_t>{16});
+    EXPECT_EQ(resumed.input_token_ids, std::vector<std::int32_t>{60});
+    EXPECT_EQ(resumed.positions, std::vector<std::int32_t>{16});
+}
+
 TEST(RuntimeTest, StatsHasSpecSection10Keys) {
     const auto stats = make_runtime(64).stats();
 
@@ -156,12 +171,10 @@ TEST(RuntimeTest, StatsHasSpecSection10Keys) {
     EXPECT_EQ(stats.at("free_blocks"), 64U);
 }
 
-// Seeds 0 to 9 x 200 operations (SPEC section 12): append_slot never fails inside schedule()
-// (it would throw), the block counts always add up, and nothing leaks once all requests finish.
-TEST(RuntimeTest, RandomWorkloadNeverRunsOutOfBlocks) {
-    constexpr std::size_t kNumBlocks = 24;
-    constexpr std::size_t kMaxModelLen = 256;
-    constexpr std::size_t kMaxNumSeqs = 4;
+TEST(RuntimeTest, RandomWorkloadWithPreemption) {
+    constexpr std::size_t kNumBlocks = 12;
+    constexpr std::size_t kMaxModelLen = 128;
+    constexpr std::size_t kMaxNumSeqs = 5;
 
     for (std::uint32_t seed = 0; seed < 10; ++seed) {
         SCOPED_TRACE("seed " + std::to_string(seed));
@@ -174,7 +187,6 @@ TEST(RuntimeTest, RandomWorkloadNeverRunsOutOfBlocks) {
         const std::vector<std::vector<std::int32_t>> prefixes = {
             make_tokens(32, 1000), make_tokens(16, 2000), {}};
 
-        // request id -> {outputs so far, max_new_tokens}
         std::unordered_map<std::uint64_t, std::pair<std::size_t, std::size_t>> live;
         std::uint64_t next_id = 0;
 
@@ -189,7 +201,7 @@ TEST(RuntimeTest, RandomWorkloadNeverRunsOutOfBlocks) {
                 auto& [outputs, max_new] = live.at(id);
                 ++outputs;
                 sampled.push_back(uniform(0, 99));
-                if (outputs == max_new || uniform(0, 9) == 0) {
+                if (outputs == max_new || uniform(0, 29) == 0) {
                     finished.push_back(id);
                 }
             }
@@ -209,7 +221,7 @@ TEST(RuntimeTest, RandomWorkloadNeverRunsOutOfBlocks) {
                          static_cast<std::size_t>(uniform(1, 40)), uniform(3000, 9000))) {
                     prompt.push_back(token);
                 }
-                const auto max_new = static_cast<std::size_t>(uniform(1, 20));
+                const auto max_new = static_cast<std::size_t>(uniform(1, 50));
                 const std::size_t total = prompt.size() + max_new;
                 if (total <= kMaxModelLen && (total + kBlockSize - 1) / kBlockSize <= kNumBlocks) {
                     runtime.add_request(next_id, prompt, max_new);
@@ -241,8 +253,9 @@ TEST(RuntimeTest, RandomWorkloadNeverRunsOutOfBlocks) {
         EXPECT_EQ(stats.at("active_blocks"), 0U);
         EXPECT_EQ(stats.at("num_waiting"), 0U);
         EXPECT_EQ(stats.at("num_running"), 0U);
+        EXPECT_GT(stats.at("num_preemptions"), 0U);
     }
 }
 
-}  // namespace
-}  // namespace servellm
+}
+}

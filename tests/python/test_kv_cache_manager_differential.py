@@ -94,7 +94,6 @@ class Pair:
         assert results[0] == results[1], f"{name}{args}: {results}"
         self.assert_same_state()
 
-        # A successful call returns its value; a failed one returns the exception type.
         return results[0][1]
 
     def expect_error(self, error_type, name: str, *args):
@@ -117,8 +116,16 @@ class Pair:
         assert cpp_match == self.py.prefix_cache.match(tokens)
         return cpp_match
 
-    def admit(self, request_id: int, prompt: list[int], cached: list[int] | None = None):
-        result = self.call("allocate_for_prefill", request_id, prompt, cached or [])
+    def admit(
+        self,
+        request_id: int,
+        prompt: list[int],
+        cached: list[int] | None = None,
+        num_prompt_tokens: int | None = None,
+    ):
+        result = self.call(
+            "allocate_for_prefill", request_id, prompt, cached or [], num_prompt_tokens
+        )
 
         if result is True:
             self.request_ids.add(request_id)
@@ -132,11 +139,6 @@ class Pair:
     def ref_count(self, block_id: int) -> int:
         generation = self.cpp.pool.generation(block_id)
         return self.cpp.pool.ref_count(block_id, generation)
-
-
-# --------------------------------------------------
-# Allocation, release and block states
-# --------------------------------------------------
 
 
 def test_allocation_and_release_by_state():
@@ -154,7 +156,6 @@ def test_allocation_and_release_by_state():
 
     pair.release(1)
 
-    # Registered block: ACTIVE -> CACHED. Partial block: ACTIVE -> FREE.
     assert pair.cpp.evictor.contains(table[0])
     assert pair.cpp.pool.is_allocated(table[0])
     assert pair.ref_count(table[0]) == 0
@@ -174,7 +175,6 @@ def test_shared_prefix_activation_and_reference_counts():
     cached = pair.match(prompt)
     assert cached == first_table[:2]
 
-    # Second request shares two blocks while the first is still active.
     assert pair.admit(2, prompt, cached) is True
     second_table = pair.cpp.manager.block_table(2)
     assert second_table[:2] == cached
@@ -189,7 +189,6 @@ def test_shared_prefix_activation_and_reference_counts():
     assert pair.cpp.evictor.contains(cached[0])
     assert pair.cpp.evictor.contains(cached[1])
 
-    # A cached hit is reactivated: it leaves the LRU and gains a reference.
     assert pair.admit(3, prompt, cached) is True
     assert not pair.cpp.evictor.contains(cached[0])
     assert pair.ref_count(cached[0]) == 1
@@ -218,15 +217,12 @@ def test_tail_first_release_and_lru_eviction_order():
     child_a = table_a[1]
     child_b = table_b[1]
 
-    # Tail-first release puts both children before their shared parent.
     for block_id in (child_a, child_b, parent_id):
         assert pair.cpp.evictor.contains(block_id)
 
-    # The one free block is used first; nothing is evicted.
     assert pair.admit(3, make_tokens(16, 900)) is True
     assert pair.cpp.manager.num_cached_blocks() == 3
 
-    # Each further block evicts the least recently released: children, then parent.
     assert pair.admit(4, make_tokens(16, 950)) is True
     assert not pair.cpp.prefix_cache.is_registered(child_a)
     assert pair.cpp.prefix_cache.is_registered(child_b)
@@ -261,7 +257,6 @@ def test_duplicate_registration_stops_remaining_chain():
     pair = Pair(8)
     prompt = make_tokens(48)
 
-    # Two requests compute the same prefix in the same step.
     assert pair.admit(1, prompt) is True
     assert pair.admit(2, prompt) is True
 
@@ -274,7 +269,6 @@ def test_duplicate_registration_stops_remaining_chain():
     assert all(pair.cpp.prefix_cache.is_registered(block_id) for block_id in first)
     assert not any(pair.cpp.prefix_cache.is_registered(block_id) for block_id in second)
 
-    # Later calls stay no-ops for registration.
     pair.call("register_completed_blocks", 2, 48)
     assert not any(pair.cpp.prefix_cache.is_registered(block_id) for block_id in second)
 
@@ -291,11 +285,9 @@ def test_append_slot_allocates_at_block_boundary_and_reports_no_capacity():
     assert pair.admit(1, prompt) is True
     assert len(pair.cpp.manager.block_table(1)) == 1
 
-    # Before the prompt's K/V is counted, the next position is still inside block 0.
     assert pair.call("append_slot", 1) is True
     assert len(pair.cpp.manager.block_table(1)) == 1
 
-    # register_completed_blocks advances the computed count even for decode tokens.
     pair.call("register_completed_blocks", 1, 16)
     assert pair.call("append_slot", 1) is True
     assert len(pair.cpp.manager.block_table(1)) == 2
@@ -326,16 +318,28 @@ def test_append_slot_evicts_one_cached_block_when_free_list_is_empty():
     pair.release(2)
 
 
-# --------------------------------------------------
-# Unknown requests and invalid inputs
-# --------------------------------------------------
-
-
 def test_invalid_block_size_rejected_by_both():
     for factory in (CppKVCacheManager, PyKVCacheManager):
         side = make_cpp(2) if factory is CppKVCacheManager else make_py(2)
         with pytest.raises(ValueError):
             factory(side.pool, side.allocator, side.prefix_cache, side.evictor, 8)
+
+
+def test_num_prompt_tokens_limits_registration():
+    pair = Pair(8)
+    tokens = make_tokens(48)
+
+    assert pair.call("allocate_for_prefill", 1, tokens, [], 40) is True
+    pair.request_ids.add(1)
+    pair.call("register_completed_blocks", 1, 48)
+
+    table = pair.cpp.manager.block_table(1)
+    registered = [pair.cpp.prefix_cache.is_registered(block_id) for block_id in table]
+    assert registered == [True, True, False]
+
+    pair.expect_error(ValueError, "allocate_for_prefill", 2, tokens, [], 49)
+    pair.expect_error(RuntimeError, "allocate_for_prefill", 1, tokens, [], 49)
+    pair.release(1)
 
 
 def test_unknown_requests_and_invalid_inputs():
@@ -359,7 +363,6 @@ def test_unknown_requests_and_invalid_inputs():
     cached = pair.match(make_tokens(17))
     assert len(cached) == 1
 
-    # A cached prefix must leave at least one prompt token to compute.
     pair.expect_error(ValueError, "allocate_for_prefill", 2, make_tokens(16), cached)
     pair.expect_error(ValueError, "allocate_for_prefill", 2, make_tokens(33), cached + cached)
 
@@ -368,11 +371,6 @@ def test_unknown_requests_and_invalid_inputs():
     pair.expect_error(IndexError, "allocate_for_prefill", 2, make_tokens(33), [4])
 
     pair.release(1)
-
-
-# --------------------------------------------------
-# Randomized lifecycle
-# --------------------------------------------------
 
 
 def test_randomized_differential_lifecycle():
@@ -404,7 +402,8 @@ def test_randomized_differential_lifecycle():
                 cached = pair.match(prompt)
                 cached = cached[: (len(prompt) - 1) // BLOCK_SIZE]
 
-                if pair.admit(next_request_id, prompt, cached) is True:
+                limit = rng.choice([None, rng.randint(0, len(prompt))])
+                if pair.admit(next_request_id, prompt, cached, limit) is True:
                     computed[next_request_id] = len(cached) * BLOCK_SIZE
                     prompts[next_request_id] = prompt
                 next_request_id += 1
@@ -426,7 +425,6 @@ def test_randomized_differential_lifecycle():
                 del computed[request_id]
                 del prompts[request_id]
 
-            # free + cached + active = total.
             state = snapshot(pair.cpp)
             active = sum(1 for block in state["blocks"] if block[2])
             assert state["free_count"] + state["cached"] + active == num_blocks

@@ -7,8 +7,6 @@ MASK_64 = 0xFFFFFFFFFFFFFFFF
 BLOCK_SIZE = 16
 ROOT_PARENT_ID = 0xFFFFFFFF
 
-# Entry format:
-# (block_id, token_ids, parent_block_id, parent_generation)
 Entry = tuple[int, tuple[int, ...], int, int]
 
 
@@ -40,10 +38,8 @@ class PrefixCache:
         self.pool = pool
         self._namespace_hash = namespace_hash
 
-        # Index 1: hash -> collision bucket.
         self._buckets: dict[int, list[Entry]] = {}
 
-        # Index 2: physical block ID -> registered hash, or None.
         self._metadata: list[int | None] = [None] * pool.capacity()
 
     @staticmethod
@@ -73,10 +69,6 @@ class PrefixCache:
 
         return hashes
 
-    # --------------------------------------------------
-    # Longest verified prefix lookup
-    # --------------------------------------------------
-
     def match(self, token_ids: list[int]) -> list[int]:
         hashes = self.block_hashes(token_ids)
 
@@ -85,14 +77,12 @@ class PrefixCache:
         for block_index, block_hash in enumerate(hashes):
             bucket = self._buckets.get(block_hash)
 
-            # No candidate exists for this hash.
             if bucket is None:
                 break
 
             start = block_index * BLOCK_SIZE
             requested_tokens = tuple(token_ids[start : start + BLOCK_SIZE])
 
-            # Determine the expected parent reference.
             if block_index == 0:
                 expected_parent_id = ROOT_PARENT_ID
                 expected_parent_generation = 0
@@ -100,7 +90,6 @@ class PrefixCache:
                 expected_parent_id = matched_blocks[-1]
                 expected_parent_generation = self.pool.generation(expected_parent_id)
 
-            # Search the collision bucket for an exact match.
             matched_entry = None
 
             for entry in bucket:
@@ -119,18 +108,12 @@ class PrefixCache:
                     matched_entry = entry
                     break
 
-            # Collision or mismatched parent/token data:
-            # stop at the first unverified block.
             if matched_entry is None:
                 break
 
             matched_blocks.append(matched_entry[0])
 
         return matched_blocks
-
-    # --------------------------------------------------
-    # Register one block
-    # --------------------------------------------------
 
     def register_block(
         self,
@@ -139,29 +122,23 @@ class PrefixCache:
         parent_generation: int,
         token_ids: list[int],
     ) -> bool:
-        # Validation 1: child ID must be within capacity.
         if block_id < 0 or block_id >= self.pool.capacity():
             raise IndexError("Invalid child block ID")
 
-        # Validation 2: non-root parent ID must be within capacity.
         if parent_block_id != ROOT_PARENT_ID and (
             parent_block_id < 0 or parent_block_id >= self.pool.capacity()
         ):
             raise IndexError("Invalid parent block ID")
 
-        # Validation 3: exactly one full block of tokens is required.
         if len(token_ids) != BLOCK_SIZE:
             raise ValueError("A registered block must contain exactly 16 tokens")
 
-        # Validation 4: child must currently be allocated.
         if not self.pool.is_allocated(block_id):
             raise ValueError("Child block is not allocated")
 
-        # Validation 5: child must not already be registered.
         if self._metadata[block_id] is not None:
             raise ValueError("Child block is already registered")
 
-        # Validation 6: root sentinel must have generation zero.
         if parent_block_id == ROOT_PARENT_ID:
             if parent_generation != 0:
                 raise ValueError("Root parent generation must be zero")
@@ -169,7 +146,6 @@ class PrefixCache:
             parent_hash = self._namespace_hash
 
         else:
-            # Validation 7: parent must be registered and current.
             stored_parent_hash = self._metadata[parent_block_id]
 
             if stored_parent_hash is None:
@@ -180,7 +156,6 @@ class PrefixCache:
 
             parent_hash = stored_parent_hash
 
-        # Validation 8: compute the child's hash.
         block_tokens = tuple(token_ids)
         child_hash = _hash_block(parent_hash, block_tokens)
 
@@ -191,7 +166,6 @@ class PrefixCache:
             parent_generation,
         )
 
-        # Check whether an identical entry already exists.
         bucket = self._buckets.get(child_hash)
 
         if bucket is not None:
@@ -208,41 +182,29 @@ class PrefixCache:
                     and existing_parent_id == parent_block_id
                     and existing_parent_generation == parent_generation
                 ):
-                    # No mutation: existing entry remains registered.
                     return False
 
-            # Hash collision with a different entry.
             bucket.append(entry)
             self._metadata[block_id] = child_hash
             return True
 
-        # No bucket exists yet. Create it with the new entry.
         self._buckets[child_hash] = [entry]
 
-        # Update metadata only after successful insertion.
         self._metadata[block_id] = child_hash
 
         return True
 
-    # --------------------------------------------------
-    # Unregister one block
-    # --------------------------------------------------
-
     def unregister_block(self, block_id: int) -> None:
-        # Validation 1: block ID must be within capacity.
         if block_id < 0 or block_id >= self.pool.capacity():
             raise IndexError("Invalid block ID")
 
-        # Validation 2: block must currently be registered.
         block_hash = self._metadata[block_id]
 
         if block_hash is None:
             raise ValueError("Block is not registered")
 
-        # Find the corresponding collision bucket.
         bucket = self._buckets[block_hash]
 
-        # Locate the exact physical block entry before mutation.
         entry_index = None
 
         for index, entry in enumerate(bucket):
@@ -253,14 +215,11 @@ class PrefixCache:
         if entry_index is None:
             raise RuntimeError("PrefixCache metadata and bucket structures are inconsistent")
 
-        # Remove exactly this entry.
         bucket.pop(entry_index)
 
-        # Remove the hash key if the bucket is now empty.
         if not bucket:
             del self._buckets[block_hash]
 
-        # Clear the direct-address metadata slot.
         self._metadata[block_id] = None
 
     def is_registered(self, block_id: int) -> bool:
@@ -268,10 +227,6 @@ class PrefixCache:
             raise IndexError("Invalid block ID")
 
         return self._metadata[block_id] is not None
-
-    # --------------------------------------------------
-    # Number of registered entries
-    # --------------------------------------------------
 
     def num_entries(self) -> int:
         return sum(len(bucket) for bucket in self._buckets.values())

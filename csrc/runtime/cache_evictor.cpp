@@ -5,20 +5,16 @@
 #include <stdexcept>
 
 namespace servellm {
-
 void CacheEvictor::add(BlockId id) {
-    // Reject duplicate entries before changing the list.
     if (positions_.find(id) != positions_.end()) {
         throw std::runtime_error(
             "Block is already present in CacheEvictor"
         );
     }
 
-    // New cached blocks are most recently used.
     lru_.push_back(id);
     const auto node = std::prev(lru_.end());
 
-    // Keep the list unchanged if map insertion fails.
     bool inserted = false;
 
     try {
@@ -45,7 +41,6 @@ void CacheEvictor::remove(BlockId id) {
         );
     }
 
-    // Both structures must be updated.
     lru_.erase(it->second);
     positions_.erase(it);
 }
@@ -61,7 +56,6 @@ BlockId CacheEvictor::pop_lru() {
         );
     }
 
-    // The front contains the least-recently-used block.
     const BlockId victim = lru_.front();
 
     positions_.erase(victim);
@@ -74,4 +68,4 @@ std::size_t CacheEvictor::size() const noexcept {
     return lru_.size();
 }
 
-}  // namespace servellm
+}

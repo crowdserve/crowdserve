@@ -11,20 +11,12 @@
 
 using namespace servellm;
 
-// --------------------------------------------------
-// Test 1: Initial state
-// --------------------------------------------------
-
 TEST(CacheEvictorTest, StartsEmpty) {
     CacheEvictor evictor;
 
     EXPECT_EQ(evictor.size(), 0u);
     EXPECT_FALSE(evictor.contains(10));
 }
-
-// --------------------------------------------------
-// Test 2: Add and contains
-// --------------------------------------------------
 
 TEST(CacheEvictorTest, AddAndContains) {
     CacheEvictor evictor;
@@ -40,10 +32,6 @@ TEST(CacheEvictorTest, AddAndContains) {
     EXPECT_TRUE(evictor.contains(30));
     EXPECT_FALSE(evictor.contains(40));
 }
-
-// --------------------------------------------------
-// Test 3: Duplicate add
-// --------------------------------------------------
 
 TEST(CacheEvictorTest, DuplicateAddThrowsWithoutMutation) {
     CacheEvictor evictor;
@@ -64,10 +52,6 @@ TEST(CacheEvictorTest, DuplicateAddThrowsWithoutMutation) {
     EXPECT_EQ(evictor.pop_lru(), 20u);
 }
 
-// --------------------------------------------------
-// Test 4: Remove an existing block
-// --------------------------------------------------
-
 TEST(CacheEvictorTest, RemoveExistingBlock) {
     CacheEvictor evictor;
 
@@ -87,10 +71,6 @@ TEST(CacheEvictorTest, RemoveExistingBlock) {
     EXPECT_EQ(evictor.pop_lru(), 30u);
 }
 
-// --------------------------------------------------
-// Test 5: Remove an absent block
-// --------------------------------------------------
-
 TEST(CacheEvictorTest, RemoveMissingBlockThrowsWithoutMutation) {
     CacheEvictor evictor;
 
@@ -109,10 +89,6 @@ TEST(CacheEvictorTest, RemoveMissingBlockThrowsWithoutMutation) {
     EXPECT_EQ(evictor.pop_lru(), 10u);
     EXPECT_EQ(evictor.pop_lru(), 20u);
 }
-
-// --------------------------------------------------
-// Test 6: Pop least-recently-used block
-// --------------------------------------------------
 
 TEST(CacheEvictorTest, PopLruReturnsOldestBlock) {
     CacheEvictor evictor;
@@ -135,10 +111,6 @@ TEST(CacheEvictorTest, PopLruReturnsOldestBlock) {
     EXPECT_EQ(evictor.size(), 0u);
 }
 
-// --------------------------------------------------
-// Test 7: Pop from empty evictor
-// --------------------------------------------------
-
 TEST(CacheEvictorTest, PopEmptyThrowsWithoutMutation) {
     CacheEvictor evictor;
 
@@ -150,10 +122,6 @@ TEST(CacheEvictorTest, PopEmptyThrowsWithoutMutation) {
     EXPECT_EQ(evictor.size(), 0u);
 }
 
-// --------------------------------------------------
-// Test 8: Remove and re-add changes recency
-// --------------------------------------------------
-
 TEST(CacheEvictorTest, RemoveAndReaddMovesBlockToMru) {
     CacheEvictor evictor;
 
@@ -164,15 +132,10 @@ TEST(CacheEvictorTest, RemoveAndReaddMovesBlockToMru) {
     evictor.remove(10);
     evictor.add(10);
 
-    // Order is now 20 -> 30 -> 10.
     EXPECT_EQ(evictor.pop_lru(), 20u);
     EXPECT_EQ(evictor.pop_lru(), 30u);
     EXPECT_EQ(evictor.pop_lru(), 10u);
 }
-
-// --------------------------------------------------
-// Test 9: Randomized operations against an LRU model
-// --------------------------------------------------
 
 TEST(CacheEvictorTest, RandomizedOperationsMatchLruModel) {
     constexpr std::uint32_t num_blocks = 32;
@@ -199,7 +162,6 @@ TEST(CacheEvictorTest, RandomizedOperationsMatchLruModel) {
             auto it = std::find(model.begin(), model.end(), id);
 
             if (action == 0) {
-                // Add.
                 if (it != model.end()) {
                     EXPECT_THROW(
                         evictor.add(id),
@@ -210,7 +172,6 @@ TEST(CacheEvictorTest, RandomizedOperationsMatchLruModel) {
                     model.push_back(id);
                 }
             } else if (action == 1) {
-                // Remove.
                 if (it == model.end()) {
                     EXPECT_THROW(
                         evictor.remove(id),
@@ -221,7 +182,6 @@ TEST(CacheEvictorTest, RandomizedOperationsMatchLruModel) {
                     model.erase(it);
                 }
             } else if (action == 2) {
-                // Pop LRU.
                 if (model.empty()) {
                     EXPECT_THROW(
                         evictor.pop_lru(),
@@ -232,14 +192,12 @@ TEST(CacheEvictorTest, RandomizedOperationsMatchLruModel) {
                     model.erase(model.begin());
                 }
             } else {
-                // Contains.
                 EXPECT_EQ(
                     evictor.contains(id),
                     std::find(model.begin(), model.end(), id) != model.end()
                 );
             }
 
-            // Check the entire state after every operation.
             EXPECT_EQ(evictor.size(), model.size());
 
             for (BlockId block_id = 0; block_id < num_blocks; ++block_id) {

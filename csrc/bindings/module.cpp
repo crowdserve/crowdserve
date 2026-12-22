@@ -17,8 +17,6 @@ namespace py = pybind11;
 using namespace servellm;
 
 namespace {
-
-// Copies a C++ vector into a new 1-D NumPy array of the same element type.
 template <typename T>
 py::array_t<T> to_numpy(const std::vector<T>& values) {
     py::array_t<T> array(static_cast<py::ssize_t>(values.size()));
@@ -28,7 +26,6 @@ py::array_t<T> to_numpy(const std::vector<T>& values) {
     return array;
 }
 
-// Builds servellm.runtime.SchedulerOutput (SPEC section 6 names and dtypes) from the C++ struct.
 py::object to_python(const SchedulerOutput& output) {
     const auto num_requests = static_cast<py::ssize_t>(output.request_ids.size());
     const auto width = static_cast<py::ssize_t>(output.block_table_width);
@@ -58,15 +55,10 @@ py::object to_python(const SchedulerOutput& output) {
     );
 }
 
-}  // namespace
+}
 
 PYBIND11_MODULE(_runtime, m) {
-
     m.doc() = "ServeLLM native C++ runtime";
-
-    // --------------------------------------------------
-    // BlockPool
-    // --------------------------------------------------
 
     py::class_<BlockPool>(m, "BlockPool")
         .def(py::init<std::size_t>())
@@ -78,19 +70,11 @@ PYBIND11_MODULE(_runtime, m) {
         .def("decref", &BlockPool::decref)
         .def("ref_count", &BlockPool::ref_count);
 
-    // --------------------------------------------------
-    // BlockAllocator
-    // --------------------------------------------------
-
     py::class_<BlockAllocator>(m, "BlockAllocator")
         .def(py::init<BlockPool&>(), py::keep_alive<1, 2>())
         .def("allocate", &BlockAllocator::allocate)
         .def("free", &BlockAllocator::free)
         .def("free_count", &BlockAllocator::free_count);
-
-    // --------------------------------------------------
-    // PrefixCache
-    // --------------------------------------------------
 
     py::class_<PrefixCache>(m, "PrefixCache")
         .def(
@@ -108,10 +92,6 @@ PYBIND11_MODULE(_runtime, m) {
         .def("is_registered", &PrefixCache::is_registered)
         .def("num_entries", &PrefixCache::num_entries);
 
-    // --------------------------------------------------
-    // CacheEvictor
-    // --------------------------------------------------
-
     py::class_<CacheEvictor>(m, "CacheEvictor")
         .def(py::init<>())
         .def("add", &CacheEvictor::add)
@@ -119,10 +99,6 @@ PYBIND11_MODULE(_runtime, m) {
         .def("contains", &CacheEvictor::contains)
         .def("pop_lru", &CacheEvictor::pop_lru)
         .def("size", &CacheEvictor::size);
-
-    // --------------------------------------------------
-    // KVCacheManager
-    // --------------------------------------------------
 
     py::class_<KVCacheManager>(m, "KVCacheManager")
         .def(
@@ -141,7 +117,11 @@ PYBIND11_MODULE(_runtime, m) {
         .def("can_allocate", &KVCacheManager::can_allocate)
         .def(
             "allocate_for_prefill",
-            &KVCacheManager::allocate_for_prefill
+            &KVCacheManager::allocate_for_prefill,
+            py::arg("request_id"),
+            py::arg("token_ids"),
+            py::arg("cached_block_ids"),
+            py::arg("num_prompt_tokens") = py::none()
         )
         .def(
             "register_completed_blocks",
@@ -154,10 +134,6 @@ PYBIND11_MODULE(_runtime, m) {
             "num_cached_blocks",
             &KVCacheManager::num_cached_blocks
         );
-
-    // --------------------------------------------------
-    // Runtime (M7, D-037)
-    // --------------------------------------------------
 
     py::class_<Runtime>(m, "Runtime")
         .def(

@@ -1,12 +1,3 @@
-"""M7a: the C++ Runtime and static scheduler through servellm._runtime (SPEC sections 5 and 12, D-037).
-
-No model: sampled tokens are made up. Expected values follow D-037's rules:
-- a request needs ceil((prompt + max_new_tokens) / 16) blocks in total;
-- its prompt blocks are allocated at admission and the rest are reserved;
-- the prefix match is capped at (prompt - 1) // 16 blocks.
-"""
-
-import math
 import random
 
 import numpy as np
@@ -29,12 +20,14 @@ STATS_KEYS = {
 }
 
 
-def make_runtime(num_blocks=64, max_model_len=4096, max_num_seqs=8, caching=True) -> Runtime:
+def make_runtime(
+    num_blocks=64, max_model_len=4096, max_num_seqs=8, caching=True, token_budget=None
+) -> Runtime:
     return Runtime(
         num_blocks=num_blocks,
         block_size=BLOCK_SIZE,
         max_model_len=max_model_len,
-        max_num_batched_tokens=max(4096, max_model_len),
+        max_num_batched_tokens=token_budget or max(4096, max_model_len),
         max_num_seqs=max_num_seqs,
         namespace_hash=NAMESPACE_HASH,
         enable_prefix_caching=caching,
@@ -55,29 +48,23 @@ def run_alone(runtime: Runtime, request_id: int, prompt: list[int]):
     return output
 
 
-# ---------- add_request ----------
-
-
 def test_add_request_rejects_invalid_requests():
     runtime = make_runtime(num_blocks=4, max_model_len=100)
     runtime.add_request(1, tokens(5), 4)
 
     with pytest.raises(ValueError):
-        runtime.add_request(1, tokens(5), 4)  # id already known
+        runtime.add_request(1, tokens(5), 4)
     with pytest.raises(ValueError):
-        runtime.add_request(2, [], 4)  # empty prompt
+        runtime.add_request(2, [], 4)
     with pytest.raises(ValueError):
-        runtime.add_request(3, tokens(5), 0)  # max_new_tokens < 1
+        runtime.add_request(3, tokens(5), 0)
     with pytest.raises(ValueError):
-        runtime.add_request(4, tokens(90), 11)  # 101 tokens > max_model_len 100
+        runtime.add_request(4, tokens(90), 11)
     with pytest.raises(ValueError):
-        runtime.add_request(5, tokens(60), 10)  # 70 tokens need 5 blocks > 4
+        runtime.add_request(5, tokens(60), 10)
 
-    runtime.add_request(6, tokens(60), 4)  # 64 tokens fill exactly 4 blocks
+    runtime.add_request(6, tokens(60), 4)
     assert runtime.stats()["num_waiting"] == 2
-
-
-# ---------- schedule ----------
 
 
 def test_schedule_when_idle_returns_empty_output():
@@ -108,7 +95,7 @@ def test_scheduler_output_dtypes_match_spec_section_6():
     assert output.slot_mapping.dtype == np.int64
 
 
-def test_batch_forms_in_arrival_order_up_to_max_num_seqs():
+def test_admission_in_arrival_order_up_to_max_num_seqs():
     runtime = make_runtime(max_num_seqs=2)
     for request_id in (10, 11, 12):
         runtime.add_request(request_id, tokens(5, 1000 * request_id), 4)
@@ -122,11 +109,11 @@ def test_batch_forms_in_arrival_order_up_to_max_num_seqs():
     assert runtime.stats()["num_waiting"] == 1
 
 
-def test_batch_stops_at_first_request_that_does_not_fit():
+def test_admission_stops_at_the_first_request_that_does_not_fit():
     runtime = make_runtime(num_blocks=4)
-    runtime.add_request(1, tokens(20), 12)  # 32 tokens: 2 blocks
-    runtime.add_request(2, tokens(40, 2000), 8)  # 48 tokens: 3 blocks, only 2 left
-    runtime.add_request(3, tokens(5, 3000), 3)  # 1 block would fit, but arrival order wins
+    runtime.add_request(1, tokens(20), 12)
+    runtime.add_request(2, tokens(40, 2000), 8)
+    runtime.add_request(3, tokens(5, 3000), 3)
 
     output = runtime.schedule()
 
@@ -134,26 +121,171 @@ def test_batch_stops_at_first_request_that_does_not_fit():
     assert runtime.stats()["num_waiting"] == 2
 
 
-def test_nothing_is_admitted_while_a_batch_runs():
-    runtime = make_runtime(max_num_seqs=1)
+def test_new_requests_join_the_next_step():
+    runtime = make_runtime(max_num_seqs=2)
     runtime.add_request(1, tokens(5), 4)
-    runtime.add_request(2, tokens(5, 2000), 4)
-
     assert runtime.schedule().request_ids.tolist() == [1]
     runtime.update([7], [])
+
+    runtime.add_request(2, tokens(5, 2000), 4)
+    runtime.add_request(3, tokens(5, 3000), 4)
+    mixed = runtime.schedule()
+
+    assert mixed.request_ids.tolist() == [1, 2]
+    assert mixed.is_prefill.tolist() == [False, True]
+    assert mixed.query_start_loc.tolist() == [0, 1, 6]
+    runtime.update([8, 9], [1])
+
+    after = runtime.schedule()
+    assert after.request_ids.tolist() == [2, 3]
+    assert after.is_prefill.tolist() == [False, True]
+
+
+def test_token_budget_counts_decodes_and_uncached_suffixes():
+    runtime = make_runtime(max_model_len=40, token_budget=40)
+    runtime.add_request(1, tokens(10), 4)
+    runtime.schedule()
+    runtime.update([1], [])
+
+    runtime.add_request(2, tokens(30, 2000), 4)
+    runtime.add_request(3, tokens(10, 3000), 4)
+    runtime.add_request(4, tokens(9, 4000), 4)
+
+    output = runtime.schedule()
+    assert output.request_ids.tolist() == [1, 2]
+    assert len(output.input_token_ids) == 31
+    runtime.update([2, 2], [])
+
+    output = runtime.schedule()
+    assert output.request_ids.tolist() == [1, 2, 3, 4]
+    assert len(output.input_token_ids) == 21
+
+
+def advance(runtime: Runtime, token: int = 1):
+    output = runtime.schedule()
+    runtime.update([token] * len(output.request_ids), [])
+    return output
+
+
+def test_newest_request_is_preempted_and_resumes_with_its_outputs():
+    runtime = make_runtime(num_blocks=4)
+    runtime.add_request(1, tokens(16), 33)
+    runtime.add_request(2, tokens(16, 2000), 33)
     runtime.add_request(3, tokens(5, 3000), 4)
 
+    first = runtime.schedule()
+    assert first.request_ids.tolist() == [1, 2, 3]
+    runtime.update([1, 1, 1], [3])
+    for step in range(16):
+        assert advance(runtime, 100 + step).request_ids.tolist() == [1, 2]
+    assert runtime.stats()["num_preemptions"] == 0
+
+    runtime.add_request(4, tokens(5, 4000), 1)
+    squeezed = advance(runtime, 200)
+    stats = runtime.stats()
+    assert squeezed.request_ids.tolist() == [1]
+    assert stats["num_preemptions"] == 1
+    assert stats["num_waiting"] == 2
+    assert stats["cached_blocks"] == 1
+    assert stats["free_blocks"] == 0
+
+    blocked = runtime.schedule()
+    assert blocked.request_ids.tolist() == [1]
+    runtime.update([201], [1])
+
+    resumed = runtime.schedule()
+    assert resumed.request_ids.tolist() == [2, 4]
+    assert resumed.is_prefill.tolist() == [True, True]
+    assert resumed.num_cached_tokens.tolist() == [16, 0]
+    assert resumed.positions.tolist() == [*range(16, 33), *range(5)]
+    assert resumed.input_token_ids.tolist()[:17] == [1, *range(100, 116)]
+    runtime.update([5, 6], [4])
+
     decode = runtime.schedule()
-    assert decode.request_ids.tolist() == [1]
-    assert decode.is_prefill.tolist() == [False]
-    runtime.update([8], [1])
+    assert decode.request_ids.tolist() == [2]
+    assert decode.input_token_ids.tolist() == [5]
+    assert decode.positions.tolist() == [33]
+
+
+def test_generated_tokens_are_not_registered_after_a_resume():
+    runtime = make_runtime(num_blocks=4)
+    prompts = {1: tokens(16), 2: tokens(16, 2000)}
+    for request_id, prompt in prompts.items():
+        runtime.add_request(request_id, prompt, 40)
+
+    for _ in range(17):
+        advance(runtime, 9)
+    assert advance(runtime, 9).request_ids.tolist() == [1]
+    runtime.schedule()
+    runtime.update([9], [1])
 
     assert runtime.schedule().request_ids.tolist() == [2]
+    runtime.update([9], [2])
+
+    runtime.add_request(3, prompts[2] + [9] * 17, 1)
+    assert runtime.schedule().num_cached_tokens.tolist() == [16]
+
+
+def test_request_can_preempt_itself():
+    runtime = make_runtime(num_blocks=3)
+    runtime.add_request(1, tokens(17), 10)
+    runtime.add_request(2, tokens(16, 2000), 10)
+
+    assert runtime.schedule().request_ids.tolist() == [1, 2]
+    runtime.update([1, 1], [])
+
+    output = runtime.schedule()
+    assert output.request_ids.tolist() == [1]
+    assert runtime.stats()["num_preemptions"] == 1
+    assert runtime.stats()["num_waiting"] == 1
+
+
+def test_two_victims_resume_in_admission_order_and_nothing_is_admitted():
+    runtime = make_runtime(num_blocks=4)
+    runtime.add_request(1, tokens(32), 20)
+    runtime.add_request(2, tokens(16, 2000), 20)
+    runtime.add_request(3, tokens(16, 3000), 20)
+    assert runtime.schedule().request_ids.tolist() == [1, 2, 3]
+    runtime.update([1, 1, 1], [])
+    runtime.add_request(4, tokens(2, 4000), 1)
+
+    output = runtime.schedule()
+    assert output.request_ids.tolist() == [1]
+    assert runtime.stats()["num_preemptions"] == 2
+    assert runtime.stats()["num_waiting"] == 3
+    with pytest.raises(ValueError):
+        runtime.update([1], [2])
+    runtime.update([1], [1])
+
+    assert runtime.schedule().request_ids.tolist() == [2, 3]
+
+
+def test_abort_of_a_preempted_request():
+    runtime = make_runtime(num_blocks=3)
+    runtime.add_request(1, tokens(17), 10)
+    runtime.add_request(2, tokens(16, 2000), 10)
+    advance(runtime)
+    advance(runtime)
+    assert runtime.stats()["num_preemptions"] == 1
+
+    runtime.abort(2)
+    assert runtime.stats()["num_waiting"] == 0
+    assert advance(runtime).request_ids.tolist() == [1]
+
+
+@pytest.mark.parametrize(
+    ("max_model_len", "token_budget", "max_num_seqs"), [(64, 63, 8), (64, 64, 0), (64, 64, 65)]
+)
+def test_constructor_rejects_inconsistent_limits(max_model_len, token_budget, max_num_seqs):
+    with pytest.raises(ValueError):
+        make_runtime(
+            max_model_len=max_model_len, token_budget=token_budget, max_num_seqs=max_num_seqs
+        )
 
 
 def test_decode_feeds_the_last_sampled_token_and_grows_the_block_table():
     runtime = make_runtime()
-    runtime.add_request(1, tokens(16), 4)  # 20 tokens: 1 prompt block + 1 reserved
+    runtime.add_request(1, tokens(16), 4)
 
     prefill = runtime.schedule()
     assert prefill.positions.tolist() == list(range(16))
@@ -168,9 +300,6 @@ def test_decode_feeds_the_last_sampled_token_and_grows_the_block_table():
     assert decode.slot_mapping.tolist() == [int(decode.block_tables[0, 1]) * BLOCK_SIZE]
 
 
-# ---------- prefix caching ----------
-
-
 def test_shared_prefix_is_reused_after_the_first_request_finishes():
     prefix = tokens(40)
     runtime = make_runtime()
@@ -179,7 +308,6 @@ def test_shared_prefix_is_reused_after_the_first_request_finishes():
     runtime.add_request(2, prefix + tokens(5, 6000), 1)
     second = runtime.schedule()
 
-    # Blocks 0 and 1 (tokens 0-31) are shared; tokens 32-44 are computed.
     assert second.num_cached_tokens.tolist() == [32]
     assert second.positions.tolist() == list(range(32, 45))
     assert second.context_lens.tolist() == [45]
@@ -192,27 +320,24 @@ def test_shared_prefix_is_reused_after_the_first_request_finishes():
 
 
 def test_fully_cached_prompt_still_computes_its_last_token():
-    prompt = tokens(32)  # exactly two blocks
+    prompt = tokens(32)
     runtime = make_runtime()
     run_alone(runtime, 1, prompt)
 
     runtime.add_request(2, prompt, 1)
     output = runtime.schedule()
 
-    # The match is capped at (32 - 1) // 16 = 1 block.
     assert output.num_cached_tokens.tolist() == [16]
     assert output.positions.tolist() == list(range(16, 32))
 
 
 def test_matched_prefix_survives_suffix_allocation_with_zero_free_blocks():
-    # R2: the matched blocks are referenced before the suffix is allocated, so the eviction
-    # the suffix needs takes another cached block, not the prefix.
     runtime = make_runtime(num_blocks=5, max_num_seqs=1)
     prefix = tokens(32)
-    first = run_alone(runtime, 1, prefix + [7000])  # 3 blocks; blocks 0-1 stay cached
-    run_alone(runtime, 2, tokens(32, 3000) + [7001])  # 3 more; free 1, cached 4
+    first = run_alone(runtime, 1, prefix + [7000])
+    run_alone(runtime, 2, tokens(32, 3000) + [7001])
 
-    runtime.add_request(3, prefix + tokens(17, 8000), 1)  # 49 tokens: 2 matched + 2 new
+    runtime.add_request(3, prefix + tokens(17, 8000), 1)
     output = runtime.schedule()
 
     assert output.num_cached_tokens.tolist() == [32]
@@ -224,8 +349,6 @@ def test_matched_prefix_survives_suffix_allocation_with_zero_free_blocks():
 
 
 def test_identical_prompts_in_one_batch_register_one_chain():
-    # R3: both miss the cache; request 1 registers blocks 0-1, request 2's first block is a
-    # duplicate, so its chain stops and none of its blocks are registered.
     prompt = tokens(40)
     runtime = make_runtime(max_num_seqs=2)
     runtime.add_request(1, prompt, 2)
@@ -246,11 +369,9 @@ def test_identical_prompts_in_one_batch_register_one_chain():
 
 
 def test_release_is_tail_first_so_eviction_takes_the_child():
-    # R1: request 1's blocks enter the LRU child first, so the eviction request 2 needs takes
-    # block 1 and block 0 stays matchable for request 3.
     runtime = make_runtime(num_blocks=4, max_num_seqs=1)
-    run_alone(runtime, 1, tokens(40))  # 3 blocks; blocks 0-1 cached, free 2
-    run_alone(runtime, 2, tokens(40, 5000))  # needs 3: evicts one cached block
+    run_alone(runtime, 1, tokens(40))
+    run_alone(runtime, 2, tokens(40, 5000))
 
     runtime.add_request(3, tokens(16) + tokens(20, 9000), 1)
     output = runtime.schedule()
@@ -271,9 +392,6 @@ def test_caching_off_runs_no_lookups():
     assert stats["prefix_cache_queries"] == 0
     assert stats["prefix_cache_hits"] == 0
     assert stats["reused_tokens"] == 0
-
-
-# ---------- update and abort ----------
 
 
 def test_update_rejects_wrong_number_of_sampled_tokens():
@@ -321,21 +439,18 @@ def test_abort_in_each_state():
     runtime.add_request(2, tokens(5, 2000), 4)
     runtime.schedule()
 
-    runtime.abort(2)  # waiting
+    runtime.abort(2)
     assert runtime.stats()["num_waiting"] == 0
 
-    runtime.abort(1)  # running, with an update pending
+    runtime.abort(1)
     stats = runtime.stats()
     assert stats["num_running"] == 0
     assert stats["active_blocks"] == 0
 
-    runtime.update([5], [])  # the aborted request's slot is ignored
-    runtime.abort(99)  # unknown: no-op
-    runtime.abort(1)  # already gone: no-op
+    runtime.update([5], [])
+    runtime.abort(99)
+    runtime.abort(1)
     assert runtime.schedule().request_ids.shape == (0,)
-
-
-# ---------- stats ----------
 
 
 def test_stats_has_the_spec_section_10_keys():
@@ -348,19 +463,17 @@ def test_stats_has_the_spec_section_10_keys():
     assert stats["num_preemptions"] == 0
 
 
-# ---------- random workload ----------
-
-
-@pytest.mark.parametrize("seed", range(10))
-def test_random_workload_never_runs_out_of_blocks(seed):
-    """200 random add/step/abort operations: append_slot never fails, nothing leaks."""
+def run_random_workload(seed: int) -> int:
     rng = random.Random(seed)
-    num_blocks, max_model_len, max_num_seqs = 24, 256, 4
+    num_blocks, max_model_len, max_num_seqs, token_budget = 12, 128, 5, 128
     runtime = make_runtime(
-        num_blocks=num_blocks, max_model_len=max_model_len, max_num_seqs=max_num_seqs
+        num_blocks=num_blocks,
+        max_model_len=max_model_len,
+        max_num_seqs=max_num_seqs,
+        token_budget=token_budget,
     )
     prefixes = [tokens(32, 1000), tokens(16, 2000), []]
-    live: dict[int, list[int]] = {}  # request id -> [outputs so far, max_new_tokens]
+    live: dict[int, list] = {}
     next_id = 0
 
     def step() -> bool:
@@ -368,31 +481,40 @@ def test_random_workload_never_runs_out_of_blocks(seed):
         ids = [int(r) for r in output.request_ids]
         if not ids:
             return False
+        assert len(ids) <= max_num_seqs
+        assert len(output.input_token_ids) <= token_budget
+        prefill = output.is_prefill.tolist()
+        assert prefill == sorted(prefill)
+
+        for row, request_id in enumerate(ids):
+            start, end = output.query_start_loc[row], output.query_start_loc[row + 1]
+            history = live[request_id][0]
+            assert output.positions[start:end].tolist() == list(
+                range(len(history) - (end - start), len(history))
+            )
+            assert output.input_token_ids[start:end].tolist() == history[-(end - start) :]
+
+        sampled = [rng.randrange(100) for _ in ids]
         finished = []
-        for request_id in ids:
-            live[request_id][0] += 1
-            outputs, max_new = live[request_id]
-            if outputs == max_new or rng.random() < 0.1:
+        for request_id, token in zip(ids, sampled, strict=True):
+            live[request_id][0].append(token)
+            live[request_id][1] -= 1
+            if live[request_id][1] == 0 or rng.random() < 0.03:
                 finished.append(request_id)
-        runtime.update([rng.randrange(100) for _ in ids], finished)
+        runtime.update(sampled, finished)
         for request_id in finished:
             del live[request_id]
         return True
 
     for _ in range(200):
         roll = rng.random()
-        if roll < 0.35:
+        if roll < 0.3:
             prompt = rng.choice(prefixes) + tokens(rng.randint(1, 40), rng.randint(3000, 9000))
-            max_new = rng.randint(1, 20)
-            fits = (
-                len(prompt) + max_new <= max_model_len
-                and math.ceil((len(prompt) + max_new) / BLOCK_SIZE) <= num_blocks
-            )
-            if fits:
-                runtime.add_request(next_id, prompt, max_new)
-                live[next_id] = [0, max_new]
-                next_id += 1
-        elif roll < 0.9:
+            max_new = rng.randint(1, 50)
+            runtime.add_request(next_id, prompt, max_new)
+            live[next_id] = [list(prompt), max_new]
+            next_id += 1
+        elif roll < 0.95:
             step()
         elif live:
             request_id = rng.choice(list(live))
@@ -401,12 +523,18 @@ def test_random_workload_never_runs_out_of_blocks(seed):
 
         stats = runtime.stats()
         assert stats["free_blocks"] + stats["cached_blocks"] + stats["active_blocks"] == num_blocks
-        assert stats["num_running"] <= max_num_seqs
+        assert stats["num_running"] + stats["num_waiting"] == len(live)
 
     while live:
-        assert step(), "requests left waiting with nothing running"
+        assert step()
 
     stats = runtime.stats()
     assert stats["active_blocks"] == 0
     assert stats["num_waiting"] == 0
     assert stats["num_running"] == 0
+    return stats["num_preemptions"]
+
+
+def test_random_workload_with_preemption():
+    for seed in range(10):
+        assert run_random_workload(seed) > 0

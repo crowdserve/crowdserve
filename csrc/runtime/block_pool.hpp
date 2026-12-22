@@ -8,7 +8,6 @@
 #include <vector>
 
 namespace servellm {
-
 using BlockId = std::uint32_t;
 
 class BlockAllocator;
@@ -32,7 +31,6 @@ public:
           allocated_(capacity_, 0),
           ref_counts_(capacity_, 0),
           generations_(capacity_, 0) {
-
         free_blocks_.reserve(capacity_);
 
         for (std::size_t i = 0; i < capacity_; i++) {
@@ -132,17 +130,13 @@ private:
 
     std::size_t capacity_;
 
-    // Stores IDs of currently free physical blocks.
     std::vector<BlockId> free_blocks_;
 
-    // 0 = free, 1 = allocated.
     std::vector<std::uint8_t> allocated_;
 
-    // Number of active request references to each block.
     std::vector<std::uint32_t> ref_counts_;
 
-    // Incremented every time a physical block is allocated.
     std::vector<std::uint32_t> generations_;
 };
 
-}  // namespace servellm
+}

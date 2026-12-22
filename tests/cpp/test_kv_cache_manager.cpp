@@ -16,7 +16,6 @@
 
 namespace servellm {
 namespace {
-
 constexpr std::size_t kBlockSize = 16;
 constexpr std::uint64_t kNamespaceHash = 123456789ULL;
 
@@ -260,8 +259,6 @@ TEST(KVCacheManagerTest, FailedAllocationDoesNotEvictCachedBlocks) {
     EXPECT_EQ(h.allocator.free_count(), 0U);
 }
 
-// Two children share one parent. Plain LRU plus tail-first release
-// must place both children before the parent.
 TEST(KVCacheManagerTest, TailFirstReleaseEvictsBothChildrenBeforeParent) {
     ManagerHarness h(4);
 
@@ -281,7 +278,6 @@ TEST(KVCacheManagerTest, TailFirstReleaseEvictsBothChildrenBeforeParent) {
     ASSERT_TRUE(h.evictor.contains(child_a));
     ASSERT_TRUE(h.evictor.contains(parent));
 
-    // The second request shares the parent but has different child tokens.
     auto prompt_b = prompt_a;
     for (std::size_t i = 16; i < 32; ++i) {
         prompt_b[i] += 1000;
@@ -302,19 +298,16 @@ TEST(KVCacheManagerTest, TailFirstReleaseEvictsBothChildrenBeforeParent) {
 
     h.manager.free_request(2);
 
-    // LRU order must now be child_a, child_b, parent.
     ASSERT_TRUE(h.evictor.contains(child_a));
     ASSERT_TRUE(h.evictor.contains(child_b));
     ASSERT_TRUE(h.evictor.contains(parent));
 
-    // The first allocation needs two blocks, so one child is evicted.
     ASSERT_TRUE(h.manager.allocate_for_prefill(3, make_tokens(32, 5000), {}));
 
     EXPECT_FALSE(h.prefix_cache.is_registered(child_a));
     EXPECT_TRUE(h.prefix_cache.is_registered(child_b));
     EXPECT_TRUE(h.prefix_cache.is_registered(parent));
 
-    // The second allocation needs one block, so the other child is evicted.
     ASSERT_TRUE(h.manager.allocate_for_prefill(4, make_tokens(16, 9000), {}));
 
     EXPECT_FALSE(h.prefix_cache.is_registered(child_b));
@@ -335,7 +328,6 @@ TEST(KVCacheManagerTest, SharedParentStaysActiveUntilLastRequestReleasesIt) {
 
     h.manager.register_completed_blocks(1, 16);
 
-    // The first request still owns the parent.
     ASSERT_FALSE(h.evictor.contains(shared_parent));
 
     auto second_prompt = original_prompt;
@@ -343,7 +335,6 @@ TEST(KVCacheManagerTest, SharedParentStaysActiveUntilLastRequestReleasesIt) {
 
     ASSERT_TRUE(h.manager.allocate_for_prefill(2, second_prompt, {shared_parent}));
 
-    // Both requests now reference the same physical block.
     EXPECT_EQ(
         h.pool.ref_count(shared_parent, h.pool.generation(shared_parent)),
         2U
@@ -354,7 +345,6 @@ TEST(KVCacheManagerTest, SharedParentStaysActiveUntilLastRequestReleasesIt) {
 
     EXPECT_FALSE(h.manager.allocate_for_prefill(3, make_tokens(16, 3000), {}));
 
-    // Releasing the first request must not cache the shared parent.
     h.manager.free_request(1);
 
     EXPECT_EQ(
@@ -365,7 +355,6 @@ TEST(KVCacheManagerTest, SharedParentStaysActiveUntilLastRequestReleasesIt) {
     EXPECT_FALSE(h.evictor.contains(shared_parent));
     EXPECT_TRUE(h.pool.is_allocated(shared_parent));
 
-    // Only the final release moves the parent into the LRU.
     h.manager.free_request(2);
 
     EXPECT_EQ(
@@ -452,7 +441,6 @@ TEST(KVCacheManagerTest, AppendSlotAllocatesAtBlockBoundary) {
     EXPECT_TRUE(h.manager.append_slot(1));
     EXPECT_EQ(h.manager.block_table(1).size(), 2U);
 
-    // computed_tokens has not advanced, so this is still position 16.
     EXPECT_TRUE(h.manager.append_slot(1));
     EXPECT_EQ(h.manager.block_table(1).size(), 2U);
 }
@@ -506,12 +494,6 @@ TEST(KVCacheManagerTest, RegistrationRejectsUnknownRequest) {
     );
 }
 
-// Issue #6: evict a parent, reuse its physical id, and check that the old
-// chain is gone and the old (id, generation) handle no longer works.
-// Tail-first release (R1) evicts the child before its parent, so valid manager
-// operations never leave a registered child behind; the case of a surviving
-// stale child entry is covered at the PrefixCache boundary
-// (MatchRejectsWrongParentGeneration, RejectsStaleParentGeneration).
 TEST(KVCacheManagerTest, EvictedParentReuseInvalidatesOldChainAndHandles) {
     ManagerHarness h(3);
 
@@ -537,8 +519,6 @@ TEST(KVCacheManagerTest, EvictedParentReuseInvalidatesOldChainAndHandles) {
     ASSERT_TRUE(h.evictor.contains(parent));
     ASSERT_TRUE(h.evictor.contains(child));
 
-    // An unrelated prompt needs every block: both cached blocks are evicted
-    // and their ids are handed out again.
     const auto new_prompt = make_tokens(33, 1000);
 
     ASSERT_TRUE(h.manager.allocate_for_prefill(2, new_prompt, {}));
@@ -552,10 +532,8 @@ TEST(KVCacheManagerTest, EvictedParentReuseInvalidatesOldChainAndHandles) {
     const std::uint32_t new_parent_generation = h.pool.generation(parent);
     EXPECT_GT(new_parent_generation, old_parent_generation);
 
-    // The old chain no longer matches.
     EXPECT_TRUE(h.prefix_cache.match(old_prompt).empty());
 
-    // The old handle is rejected; the current one works.
     EXPECT_THROW(
         (void)h.pool.ref_count(parent, old_parent_generation),
         std::runtime_error
@@ -566,10 +544,6 @@ TEST(KVCacheManagerTest, EvictedParentReuseInvalidatesOldChainAndHandles) {
     );
     EXPECT_EQ(h.pool.ref_count(parent, new_parent_generation), 1U);
 
-    // If the reused block is registered again, a link that still names its
-    // old generation is rejected as stale.
-    // LIFO reuse hands the old parent id back as the new request's first
-    // block, so it is registered again under its new generation.
     ASSERT_EQ(new_table[0], parent);
     ASSERT_TRUE(h.prefix_cache.is_registered(parent));
 
@@ -610,8 +584,6 @@ TEST(KVCacheManagerTest, RandomizedLifecyclePreservesInvariantsAcrossSeeds) {
         std::uint64_t next_request_id = 1;
         std::size_t successful_shared_allocations = 0;
 
-        // Deterministically seed the model with one shared block. This makes
-        // every seed exercise refcounting even if its random choices are unusual.
         const auto seed_prompt = make_tokens(
             kBlockSize,
             static_cast<std::int32_t>(seed * 10'000'000ULL + 1ULL)
@@ -680,8 +652,6 @@ TEST(KVCacheManagerTest, RandomizedLifecyclePreservesInvariantsAcrossSeeds) {
                         templates[random_index(rng, templates.size() - 1)];
                     prompt = source.prompt;
 
-                    // Extend the source prompt so its complete cached blocks are
-                    // eligible as a prefix, while the new request still needs a suffix.
                     const std::size_t extra_tokens = random_between(rng, 1, kBlockSize);
                     for (std::size_t i = 0; i < extra_tokens; ++i) {
                         const auto tail_token = static_cast<std::int32_t>(
@@ -723,8 +693,6 @@ TEST(KVCacheManagerTest, RandomizedLifecyclePreservesInvariantsAcrossSeeds) {
                         source.block_ids.begin() + static_cast<std::ptrdiff_t>(selected_prefix)
                     );
                 } else {
-                    // New prompts have one to three complete blocks. They are
-                    // registered in full, making them possible future templates.
                     const std::size_t full_blocks = random_between(rng, 1, 3);
                     const auto token_start = static_cast<std::int32_t>(
                         seed * 10'000'000ULL + request_id * 256ULL + 1ULL
@@ -751,8 +719,6 @@ TEST(KVCacheManagerTest, RandomizedLifecyclePreservesInvariantsAcrossSeeds) {
                     request.computed_tokens = prompt.size();
                     active_requests.emplace(request_id, std::move(request));
 
-                    // Keep only the leading registered chain. A duplicate hash
-                    // can stop registration, so later blocks may not be reusable.
                     CachedTemplate candidate;
                     candidate.prompt = prompt;
                     const std::size_t complete_prompt_blocks = prompt.size() / kBlockSize;
@@ -771,16 +737,11 @@ TEST(KVCacheManagerTest, RandomizedLifecyclePreservesInvariantsAcrossSeeds) {
                     }
                 }
             } else if (action < 64 && !active_requests.empty()) {
-                // Release a random request. The manager must turn only its
-                // final references into cached LRU entries, tail first.
                 auto selected = choose_active_request(active_requests, rng);
                 const std::uint64_t request_id = selected->first;
                 h.manager.free_request(request_id);
                 active_requests.erase(selected);
             } else if (action < 84 && !active_requests.empty()) {
-                // Exercise decode-time slot allocation. A true result can mean
-                // either that the current slot already exists or a new block
-                // was appended; refresh the model table in either case.
                 auto selected = choose_active_request(active_requests, rng);
                 const std::uint64_t request_id = selected->first;
                 ActiveRequest& request = selected->second;
@@ -800,8 +761,6 @@ TEST(KVCacheManagerTest, RandomizedLifecyclePreservesInvariantsAcrossSeeds) {
                     request.computed_tokens = next_computed;
                 }
             } else if (!active_requests.empty()) {
-                // Advance completed-token progress without necessarily
-                // allocating another decode slot.
                 auto selected = choose_active_request(active_requests, rng);
                 const std::uint64_t request_id = selected->first;
                 ActiveRequest& request = selected->second;
@@ -827,7 +786,6 @@ TEST(KVCacheManagerTest, RandomizedLifecyclePreservesInvariantsAcrossSeeds) {
             );
         }
 
-        // Drain all remaining requests and check every intermediate release.
         while (!active_requests.empty()) {
             auto selected = active_requests.begin();
             const std::uint64_t request_id = selected->first;
@@ -851,5 +809,5 @@ TEST(KVCacheManagerTest, RandomizedLifecyclePreservesInvariantsAcrossSeeds) {
     }
 }
 
-}  // namespace
-}  // namespace servellm
+}
+}

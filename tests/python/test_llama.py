@@ -51,7 +51,6 @@ def test_logits_match_hugging_face_qwen2(tiny_config, tiny_hf):
 
 
 def test_last_position_ignores_nothing_before_it(tiny_config, tiny_hf):
-    # Causal mask: the logits for a prefix equal the reference run on that prefix alone.
     model = build_tiny(tiny_config, tiny_hf)
     ids = torch.randint(
         0, tiny_config.vocab_size, (20,), generator=torch.Generator().manual_seed(3)

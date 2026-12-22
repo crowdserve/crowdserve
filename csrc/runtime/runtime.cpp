@@ -1,8 +1,8 @@
 #include "runtime.hpp"
 
+#include <stdexcept>
 
 namespace servellm {
-
 Runtime::Runtime(
     std::size_t num_blocks,
     std::size_t block_size,
@@ -14,7 +14,6 @@ Runtime::Runtime(
     bool enable_reply_caching
 )
     : num_blocks_(num_blocks),
-      max_num_batched_tokens_(max_num_batched_tokens),
       enable_reply_caching_(enable_reply_caching),
       pool_(num_blocks),
       allocator_(pool_),
@@ -28,9 +27,17 @@ Runtime::Runtime(
           num_blocks,
           block_size,
           max_model_len,
+          max_num_batched_tokens,
           max_num_seqs,
           enable_prefix_caching
-      ) {}
+      ) {
+    if (max_num_batched_tokens < max_model_len) {
+        throw std::invalid_argument("max_num_batched_tokens must be >= max_model_len");
+    }
+    if (max_num_seqs < 1 || max_num_seqs > max_num_batched_tokens) {
+        throw std::invalid_argument("max_num_seqs must be in [1, max_num_batched_tokens]");
+    }
+}
 
 void Runtime::add_request(
     std::uint64_t request_id,
@@ -69,9 +76,9 @@ std::map<std::string, std::uint64_t> Runtime::stats() const {
         {"active_blocks", num_blocks_ - free_blocks - cached_blocks},
         {"num_waiting", scheduler_.num_waiting()},
         {"num_running", scheduler_.num_running()},
-        {"num_preemptions", 0},  // no preemption until M8
+        {"num_preemptions", counters.num_preemptions},
         {"num_evictions", counters.num_evictions},
     };
 }
 
-}  // namespace servellm
+}

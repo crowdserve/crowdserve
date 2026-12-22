@@ -1,8 +1,8 @@
 """The Python engine loop over the C++ Runtime (SPEC section 9, M7, D-037).
 
 `LLMEngine.step()` runs one scheduler step: `Runtime.schedule()`, the M4 paged forward,
-sampling and stop checks in Python, then `Runtime.update()`. From M7 the Runtime forms static
-batches with prefix caching; continuous batching and preemption come in M8.
+sampling and stop checks in Python, then `Runtime.update()`. Requests join and
+leave at every step, and preempted requests resume by recompute (M8, D-039).
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ class RequestOutput:
     new_token_ids: list[int]
     new_text: str
     finished: bool
-    finish_reason: str | None  # None, "stop" or "length"
+    finish_reason: str | None
     prompt_tokens: int
     completion_tokens: int
 
@@ -53,8 +53,8 @@ class _RequestState:
     max_tokens: int
     generator: torch.Generator
     output_token_ids: list[int] = field(default_factory=list)
-    text: str = ""  # decoded output so far, stop string removed
-    emitted_text: str = ""  # text already returned in RequestOutput.new_text
+    text: str = ""
+    emitted_text: str = ""
 
 
 class LLMEngine:
@@ -67,8 +67,6 @@ class LLMEngine:
         model: LlamaModel | None = None,
         tokenizer: TokenizerLike | None = None,
     ) -> None:
-        # `model` and `tokenizer` are for tests with the tiny model (D-038); normally both are
-        # loaded from config.model_path.
         self.config = config
         self.model = model if model is not None else load_model(config)
         self.model.eval()
@@ -112,7 +110,6 @@ class LLMEngine:
 
         max_tokens = min(params.max_tokens, self.config.max_model_len - len(prompt_token_ids))
 
-        # One generator per request: seeded if given, else a random seed drawn once (SPEC 7).
         generator = torch.Generator(device=self.device)
         if params.seed is None:
             generator.seed()
@@ -153,8 +150,6 @@ class LLMEngine:
             if finish_reason is not None:
                 finished.append(request_id)
 
-            # Hold back a tail that could still grow into a stop string, so text once
-            # returned is never taken back (D-038).
             ready = state.text
             if finish_reason is None:
                 ready = ready[: len(ready) - _stop_holdback(ready, state.params.stop)]
@@ -182,14 +177,12 @@ class LLMEngine:
 
     def _advance(self, state: _RequestState, token_id: int) -> str | None:
         """Apply one sampled token; return the finish reason, or None if the request goes on."""
-        # A stop token ends the request and is not part of the text (SPEC section 8).
         if token_id in self.tokenizer.stop_token_ids:
             return "stop"
 
         state.output_token_ids.append(token_id)
         text = self.tokenizer.decode(state.output_token_ids)
 
-        # A stop string ends the request; it and everything after it are dropped.
         if state.params.stop:
             cut = min((text.find(s) for s in state.params.stop if s in text), default=-1)
             if cut != -1:

@@ -79,22 +79,18 @@ class BlockAllocator:
         self.pool = pool
 
     def allocate(self, count: int) -> list[int]:
-        # Phase 1: Validate the requested count and available capacity.
         if count < 0:
             raise ValueError("count cannot be negative")
 
         if count > len(self.pool.free_blocks):
             raise RuntimeError("Insufficient free blocks")
 
-        # Phase 2: Determine the exact LIFO allocation order.
         result = [self.pool.free_blocks[-1 - i] for i in range(count)]
 
-        # Phase 3: Preflight every selected generation.
         for block_id in result:
             if self.pool.generations[block_id] == UINT32_MAX:
                 raise OverflowError("Block generation counter would overflow")
 
-        # Phase 4: Mutate only after every selected block passes.
         for block_id in result:
             self.pool.free_blocks.pop()
             self.pool.generations[block_id] += 1
@@ -103,7 +99,6 @@ class BlockAllocator:
         return result
 
     def free(self, block_ids: list[int]) -> None:
-        # Phase 1: Validate the entire batch.
         seen = set()
 
         for block_id in block_ids:
@@ -118,12 +113,10 @@ class BlockAllocator:
 
             seen.add(block_id)
 
-        # Phase 2: Check reference counts.
         for block_id in block_ids:
             if self.pool.ref_counts[block_id] != 0:
                 raise RuntimeError("Cannot free a block with active references")
 
-        # Phase 3: Mutate only after validation.
         for block_id in block_ids:
             self.pool.allocated[block_id] = False
             self.pool.free_blocks.append(block_id)

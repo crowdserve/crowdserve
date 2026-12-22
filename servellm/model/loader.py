@@ -8,7 +8,6 @@ from safetensors.torch import load_file
 from servellm.config import EngineConfig
 from servellm.model.llama import LlamaModel
 
-# Qwen2.5 differences from plain Llama that this model hard-codes (SPEC section 2, D-021).
 EXPECTED_ROPE_THETA = 1_000_000.0
 
 
@@ -44,8 +43,6 @@ def load_model(config: EngineConfig) -> LlamaModel:
 
     model_config.head_dim = model_config.hidden_size // model_config.num_attention_heads
 
-    # Hub checkpoints store rope_theta at the top level; newer transformers versions save it
-    # under rope_parameters.
     if getattr(model_config, "rope_theta", None) is None:
         rope_parameters = getattr(model_config, "rope_parameters", None) or {}
         model_config.rope_theta = rope_parameters.get("rope_theta")
@@ -63,7 +60,6 @@ def load_model(config: EngineConfig) -> LlamaModel:
     model = LlamaModel(model_config)
     missing, unexpected = model.load_state_dict(weights, strict=False)
 
-    # lm_head.weight is tied to the embedding, so it is the only key not in the checkpoint.
     if set(missing) != {"lm_head.weight"} or unexpected:
         raise RuntimeError(f"Missing weights: {missing}\nUnexpected weights: {unexpected}")
 

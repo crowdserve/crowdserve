@@ -44,7 +44,6 @@ def hf_greedy(tiny_hf, ids: list[int], n: int) -> list[int]:
 
 
 def test_greedy_matches_hugging_face_for_32_tokens(tiny_config, tiny_hf):
-    # D-021: on the tiny fp32 model, identical token ids over 32 tokens.
     text = generate(
         tiny_model(tiny_config, tiny_hf),
         IdTokenizer(),
@@ -67,7 +66,7 @@ def test_max_tokens_limits_output(tiny_config, tiny_hf):
 def test_stop_token_ends_and_is_not_included(tiny_config, tiny_hf):
     expected = hf_greedy(tiny_hf, PROMPT_IDS, 6)
     tokenizer = IdTokenizer()
-    tokenizer.stop_token_ids = {expected[3]}  # instance attribute shadows the class default
+    tokenizer.stop_token_ids = {expected[3]}
 
     text = generate(
         tiny_model(tiny_config, tiny_hf),

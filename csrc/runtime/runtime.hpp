@@ -1,8 +1,5 @@
 #pragma once
 
-// The object Python uses from M7 (SPEC section 5, "Runtime (M7)", D-037). Owns the block
-// bookkeeping and the scheduler; holds only integers, never tensors (ARCHITECTURE section 2).
-
 #include "block_allocator.hpp"
 #include "block_pool.hpp"
 #include "cache_evictor.hpp"
@@ -17,7 +14,6 @@
 #include <vector>
 
 namespace servellm {
-
 class Runtime {
 public:
     Runtime(
@@ -49,16 +45,11 @@ public:
 
     void abort(std::uint64_t request_id);
 
-    // The SPEC section 10 keys: prefix_cache_queries, prefix_cache_hits, reused_tokens,
-    // free_blocks, cached_blocks, active_blocks, num_waiting, num_running, num_preemptions,
-    // num_evictions.
     [[nodiscard]] std::map<std::string, std::uint64_t> stats() const;
 
 private:
-    // Declaration order is construction order: each member uses the ones above it.
     std::size_t num_blocks_;
-    std::size_t max_num_batched_tokens_;  // unused in M7 (no token budget); M8
-    bool enable_reply_caching_;           // unused until M13
+    bool enable_reply_caching_;
 
     BlockPool pool_;
     BlockAllocator allocator_;
@@ -68,4 +59,4 @@ private:
     Scheduler scheduler_;
 };
 
-}  // namespace servellm
+}

@@ -47,8 +47,6 @@ def test_top_k_off_samples_every_token(off):
 
 
 def test_top_p_keeps_smallest_prefix_reaching_threshold():
-    # Probabilities ~ [0.015, 0.83, 0.04, 0.11]: top token alone is below 0.9,
-    # so the second-best (index 3) must be kept too, and the rest dropped.
     assert set(counts(SamplingParams(top_p=0.9)).nonzero().flatten().tolist()) == {1, 3}
 
 
@@ -57,7 +55,6 @@ def test_top_p_always_keeps_top_token():
 
 
 def test_temperature_applies_before_top_p():
-    # At high temperature the distribution flattens, so top_p=0.9 must keep more tokens.
     hot = set(counts(SamplingParams(temperature=10.0, top_p=0.9)).nonzero().flatten().tolist())
     assert len(hot) > 2
 

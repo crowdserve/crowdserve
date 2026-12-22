@@ -9,8 +9,6 @@
 #include <vector>
 
 namespace servellm {
-
-// Test-only accessor. Not part of the public API or Python bindings.
 class BlockPoolTestAccessor {
 public:
     static void set_generation(
@@ -30,13 +28,9 @@ public:
     }
 };
 
-}  // namespace servellm
+}
 
 using namespace servellm;
-
-// --------------------------------------------------
-// Test 1: Initial pool state
-// --------------------------------------------------
 
 TEST(BlockAllocatorTest, InitialState) {
     BlockPool pool(5);
@@ -49,10 +43,6 @@ TEST(BlockAllocatorTest, InitialState) {
         EXPECT_FALSE(pool.is_allocated(id));
     }
 }
-
-// --------------------------------------------------
-// Test 2: Allocate blocks
-// --------------------------------------------------
 
 TEST(BlockAllocatorTest, AllocateBlocks) {
     BlockPool pool(5);
@@ -76,10 +66,6 @@ TEST(BlockAllocatorTest, AllocateBlocks) {
     }
 }
 
-// --------------------------------------------------
-// Test 3: Allocation beyond capacity
-// --------------------------------------------------
-
 TEST(BlockAllocatorTest, AllocationBeyondCapacity) {
     BlockPool pool(5);
     BlockAllocator allocator(pool);
@@ -96,10 +82,6 @@ TEST(BlockAllocatorTest, AllocationBeyondCapacity) {
     }
 }
 
-// --------------------------------------------------
-// Test 4: Free allocated blocks
-// --------------------------------------------------
-
 TEST(BlockAllocatorTest, FreeBlocks) {
     BlockPool pool(5);
     BlockAllocator allocator(pool);
@@ -114,10 +96,6 @@ TEST(BlockAllocatorTest, FreeBlocks) {
         EXPECT_FALSE(pool.is_allocated(id));
     }
 }
-
-// --------------------------------------------------
-// Test 5: Double free
-// --------------------------------------------------
 
 TEST(BlockAllocatorTest, DoubleFree) {
     BlockPool pool(5);
@@ -135,10 +113,6 @@ TEST(BlockAllocatorTest, DoubleFree) {
     EXPECT_EQ(allocator.free_count(), 5);
 }
 
-// --------------------------------------------------
-// Test 6: Invalid block ID
-// --------------------------------------------------
-
 TEST(BlockAllocatorTest, InvalidBlockID) {
     BlockPool pool(5);
     BlockAllocator allocator(pool);
@@ -150,10 +124,6 @@ TEST(BlockAllocatorTest, InvalidBlockID) {
 
     EXPECT_EQ(allocator.free_count(), 5);
 }
-
-// --------------------------------------------------
-// Test 7: Duplicate IDs in a free batch
-// --------------------------------------------------
 
 TEST(BlockAllocatorTest, DuplicateIDsInFreeBatch) {
     BlockPool pool(5);
@@ -172,10 +142,6 @@ TEST(BlockAllocatorTest, DuplicateIDsInFreeBatch) {
     EXPECT_TRUE(pool.is_allocated(ids[1]));
 }
 
-// --------------------------------------------------
-// Test 8: Zero-block allocation
-// --------------------------------------------------
-
 TEST(BlockAllocatorTest, AllocateZeroBlocks) {
     BlockPool pool(5);
     BlockAllocator allocator(pool);
@@ -185,10 +151,6 @@ TEST(BlockAllocatorTest, AllocateZeroBlocks) {
     EXPECT_TRUE(ids.empty());
     EXPECT_EQ(allocator.free_count(), 5);
 }
-
-// --------------------------------------------------
-// Test 9: BlockPool capacity boundary
-// --------------------------------------------------
 
 TEST(BlockPoolTest, RejectsCapacityBeyondBlockIdRange) {
     const std::size_t invalid_capacity =
@@ -201,10 +163,6 @@ TEST(BlockPoolTest, RejectsCapacityBeyondBlockIdRange) {
         std::invalid_argument
     );
 }
-
-// --------------------------------------------------
-// Test 10: Reject block ID equal to capacity
-// --------------------------------------------------
 
 TEST(BlockAllocatorTest, RejectsBlockIdEqualToCapacity) {
     BlockPool pool(5);
@@ -224,10 +182,6 @@ TEST(BlockAllocatorTest, RejectsBlockIdEqualToCapacity) {
     }
 }
 
-// --------------------------------------------------
-// Test 11: Accept last valid block ID
-// --------------------------------------------------
-
 TEST(BlockAllocatorTest, AcceptsLastValidBlockId) {
     BlockPool pool(5);
     BlockAllocator allocator(pool);
@@ -240,10 +194,6 @@ TEST(BlockAllocatorTest, AcceptsLastValidBlockId) {
 
     EXPECT_EQ(allocator.free_count(), 5);
 }
-
-// --------------------------------------------------
-// Test 12: Generation lifecycle
-// --------------------------------------------------
 
 TEST(BlockPoolTest, GenerationTracksAllocationLifecycle) {
     BlockPool pool(1);
@@ -269,10 +219,6 @@ TEST(BlockPoolTest, GenerationTracksAllocationLifecycle) {
     allocator.free(second);
 }
 
-// --------------------------------------------------
-// Test 13: Generation rejects invalid block ID
-// --------------------------------------------------
-
 TEST(BlockPoolTest, GenerationRejectsInvalidBlockId) {
     BlockPool pool(1);
 
@@ -281,10 +227,6 @@ TEST(BlockPoolTest, GenerationRejectsInvalidBlockId) {
         std::out_of_range
     );
 }
-
-// --------------------------------------------------
-// Test 14: Generation overflow preserves allocation
-// --------------------------------------------------
 
 TEST(
     BlockAllocatorTest,
@@ -335,14 +277,6 @@ TEST(
     EXPECT_EQ(allocator.allocate(3), selected_ids);
 }
 
-// ==================================================
-// M6: REFERENCE COUNTING TESTS
-// ==================================================
-
-// --------------------------------------------------
-// Test 15: Reference count lifecycle
-// --------------------------------------------------
-
 TEST(BlockPoolTest, ReferenceCountLifecycle) {
     BlockPool pool(1);
     BlockAllocator allocator(pool);
@@ -371,10 +305,6 @@ TEST(BlockPoolTest, ReferenceCountLifecycle) {
 
     allocator.free(ids);
 }
-
-// --------------------------------------------------
-// Test 16: Stale generation protection
-// --------------------------------------------------
 
 TEST(BlockPoolTest, RejectsStaleGeneration) {
     BlockPool pool(1);
@@ -412,10 +342,6 @@ TEST(BlockPoolTest, RejectsStaleGeneration) {
     allocator.free(second);
 }
 
-// --------------------------------------------------
-// Test 17: Reference operations reject unallocated blocks
-// --------------------------------------------------
-
 TEST(BlockPoolTest, RejectsReferenceOperationsOnUnallocatedBlock) {
     BlockPool pool(1);
 
@@ -435,10 +361,6 @@ TEST(BlockPoolTest, RejectsReferenceOperationsOnUnallocatedBlock) {
     );
 }
 
-// --------------------------------------------------
-// Test 18: Reference operations reject invalid IDs
-// --------------------------------------------------
-
 TEST(BlockPoolTest, RejectsInvalidReferenceBlockId) {
     BlockPool pool(1);
 
@@ -457,10 +379,6 @@ TEST(BlockPoolTest, RejectsInvalidReferenceBlockId) {
         std::runtime_error
     );
 }
-
-// --------------------------------------------------
-// Test 19: Reference count overflow
-// --------------------------------------------------
 
 TEST(BlockPoolTest, ReferenceCountOverflow) {
     BlockPool pool(1);
@@ -490,14 +408,9 @@ TEST(BlockPoolTest, ReferenceCountOverflow) {
         max_ref_count
     );
 
-    // Restore state for cleanup.
     BlockPoolTestAccessor::set_ref_count(pool, id, 0);
     allocator.free(ids);
 }
-
-// --------------------------------------------------
-// Test 20: Allocator cannot free referenced blocks
-// --------------------------------------------------
 
 TEST(BlockAllocatorTest, CannotFreeReferencedBlocks) {
     BlockPool pool(2);
@@ -517,7 +430,6 @@ TEST(BlockAllocatorTest, CannotFreeReferencedBlocks) {
         std::runtime_error
     );
 
-    // Neither block may have been freed.
     EXPECT_EQ(allocator.free_count(), free_before);
 
     EXPECT_TRUE(pool.is_allocated(ids[0]));
@@ -526,7 +438,6 @@ TEST(BlockAllocatorTest, CannotFreeReferencedBlocks) {
     EXPECT_EQ(pool.ref_count(ids[0], generation0), 1u);
     EXPECT_EQ(pool.ref_count(ids[1], generation1), 0u);
 
-    // Releasing the reference allows the entire batch to be freed.
     EXPECT_EQ(pool.decref(ids[0], generation0), 0u);
 
     EXPECT_NO_THROW(

@@ -108,11 +108,6 @@ def assert_pair_state(
         assert cpp_pool.generation(block_id) == py_pool.generation(block_id)
 
 
-# --------------------------------------------------
-# Existing hashing tests
-# --------------------------------------------------
-
-
 def test_namespace_hash_matches_known_vector():
     result = PyPrefixCache.namespace_hash(
         "test-model",
@@ -211,11 +206,6 @@ def test_cpp_python_block_hashes_match_randomized_inputs():
             token_ids = [rng.randrange(151_936) for _ in range(token_count)]
 
             assert cpp_cache.block_hashes(token_ids) == (py_cache.block_hashes(token_ids))
-
-
-# --------------------------------------------------
-# Registration and matching
-# --------------------------------------------------
 
 
 def test_cpp_python_root_registration_and_matching():
@@ -369,11 +359,6 @@ def test_cpp_python_different_namespaces_never_match():
     )
 
 
-# --------------------------------------------------
-# Duplicate registration and unregistration
-# --------------------------------------------------
-
-
 def test_cpp_python_duplicate_registration_returns_false():
     (
         _,
@@ -411,7 +396,6 @@ def test_cpp_python_duplicate_registration_returns_false():
         metadata_before,
     )
 
-    # The duplicate physical block must not receive a metadata hash.
     assert py_cache._metadata[py_ids[1]] is None
 
 
@@ -463,11 +447,6 @@ def test_cpp_python_unregister_child_before_parent():
 
     assert cpp_cache.num_entries() == py_cache.num_entries() == 0
     assert all(slot is None for slot in py_cache._metadata)
-
-
-# --------------------------------------------------
-# Validation and exception mapping
-# --------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -561,7 +540,7 @@ def test_cpp_python_registration_exception_mapping(
         generation = cpp_pool.generation(parent_id) + 1
         tokens = make_tokens(100)
 
-    else:  # already_registered
+    else:
         ids = cpp_allocator.allocate(1)
         py_allocator.allocate(1)
 
@@ -594,10 +573,8 @@ def test_cpp_python_registration_exception_mapping(
     assert type(cpp_error) is expected_exception
     assert type(py_error) is expected_exception
 
-    # Failed registration must not mutate either Python structure.
     assert snapshot_python_cache(py_cache) == py_state_before
 
-    # The C++ public entry count must also remain unchanged.
     assert cpp_cache.num_entries() == cpp_entries_before
 
 
@@ -611,24 +588,17 @@ def test_cpp_python_unregistration_exception_mapping():
         py_cache,
     ) = create_pair()
 
-    # Out-of-range ID.
     run_pair(
         lambda: cpp_cache.unregister_block(cpp_pool.capacity()),
         lambda: py_cache.unregister_block(py_pool.capacity()),
     )
 
-    # Valid but unregistered ID.
     run_pair(
         lambda: cpp_cache.unregister_block(0),
         lambda: py_cache.unregister_block(0),
     )
 
     assert cpp_cache.num_entries() == py_cache.num_entries() == 0
-
-
-# --------------------------------------------------
-# Forced collision in the Python reference
-# --------------------------------------------------
 
 
 def test_python_collision_bucket_skips_wrong_candidate():
@@ -646,7 +616,6 @@ def test_python_collision_bucket_skips_wrong_candidate():
 
     requested_hash = cache.block_hashes(requested_tokens)[0]
 
-    # Inject a candidate with the requested hash but wrong tokens.
     wrong_entry = (
         ids[0],
         tuple(wrong_tokens),
@@ -657,7 +626,6 @@ def test_python_collision_bucket_skips_wrong_candidate():
     cache._buckets[requested_hash] = [wrong_entry]
     cache._metadata[ids[0]] = requested_hash
 
-    # Register the correct candidate under that same hash.
     assert cache.register_block(
         ids[1],
         ROOT_PARENT_ID,
@@ -667,13 +635,7 @@ def test_python_collision_bucket_skips_wrong_candidate():
 
     assert len(cache._buckets[requested_hash]) == 2
 
-    # Matching must skip the first candidate and accept the second.
     assert cache.match(requested_tokens) == [ids[1]]
-
-
-# --------------------------------------------------
-# Randomized C++/Python differential workload
-# --------------------------------------------------
 
 
 def build_registered_chain(tip, registered):
@@ -712,7 +674,6 @@ def test_cpp_python_randomized_prefix_cache_operations():
 
         assert cpp_ids == py_ids
 
-        # block_id -> (parent_id, parent_generation, token_ids)
         registered = {}
 
         for _ in range(200):
@@ -723,10 +684,8 @@ def test_cpp_python_randomized_prefix_cache_operations():
             registered_parent_ids = list(registered)
 
             if choice < 0.45 and unregistered_ids:
-                # Register a new block.
                 child_id = rng.choice(unregistered_ids)
 
-                # Sometimes try an identical entry to exercise False.
                 if registered and rng.random() < 0.2:
                     parent_id, parent_generation, tokens = rng.choice(list(registered.values()))
                 else:
@@ -767,7 +726,6 @@ def test_cpp_python_randomized_prefix_cache_operations():
                     )
 
             elif choice < 0.65:
-                # Try an invalid registration with the wrong token count.
                 if unregistered_ids:
                     child_id = rng.choice(unregistered_ids)
 
@@ -789,7 +747,6 @@ def test_cpp_python_randomized_prefix_cache_operations():
                     )
 
             elif choice < 0.82 and registered:
-                # Unregister a leaf only. Descendants must go first.
                 parents_in_use = {
                     parent_id
                     for parent_id, _, _ in registered.values()
@@ -809,7 +766,6 @@ def test_cpp_python_randomized_prefix_cache_operations():
                     del registered[victim]
 
             else:
-                # Match a randomly selected registered chain.
                 if registered:
                     tip = rng.choice(list(registered))
                     expected_ids, prompt = build_registered_chain(tip, registered)
@@ -833,7 +789,6 @@ def test_cpp_python_randomized_prefix_cache_operations():
                 py_cache,
             )
 
-            # Every registered block must have a metadata hash.
             for block_id in cpp_ids:
                 assert (py_cache._metadata[block_id] is not None) == (block_id in registered)
 
@@ -856,7 +811,6 @@ def test_cpp_python_is_registered_tracks_registration_lifecycle():
     block_id = cpp_ids[0]
     tokens = make_tokens(0)
 
-    # Before registration.
     assert (
         run_pair(
             lambda: cpp_cache.is_registered(block_id),
@@ -865,7 +819,6 @@ def test_cpp_python_is_registered_tracks_registration_lifecycle():
         is False
     )
 
-    # Register the block.
     run_pair(
         lambda: cpp_cache.register_block(block_id, ROOT_PARENT_ID, 0, tokens),
         lambda: py_cache.register_block(block_id, ROOT_PARENT_ID, 0, tokens),
@@ -879,7 +832,6 @@ def test_cpp_python_is_registered_tracks_registration_lifecycle():
         is True
     )
 
-    # Unregister the block.
     run_pair(
         lambda: cpp_cache.unregister_block(block_id),
         lambda: py_cache.unregister_block(block_id),

@@ -8,7 +8,6 @@
 #include <utility>
 
 namespace servellm {
-
 KVCacheManager::KVCacheManager(
     BlockPool& pool,
     BlockAllocator& allocator,
@@ -49,7 +48,6 @@ void KVCacheManager::evict_blocks(std::size_t count) {
             );
         }
 
-        // Remove the hash before returning its physical block to the free list.
         prefix_cache_.unregister_block(victim);
         allocator_.free(std::vector<BlockId>{victim});
     }
@@ -57,20 +55,29 @@ void KVCacheManager::evict_blocks(std::size_t count) {
 
 bool KVCacheManager::allocate_for_prefill(
     std::uint64_t request_id,
-    const std::vector<std::int32_t>& prompt_token_ids,
-    const std::vector<BlockId>& cached_block_ids
+    const std::vector<std::int32_t>& token_ids,
+    const std::vector<BlockId>& cached_block_ids,
+    std::optional<std::size_t> num_prompt_tokens
 ) {
     if (requests_.find(request_id) != requests_.end()) {
         throw std::runtime_error("Request already exists");
     }
 
-    const std::size_t prompt_size = prompt_token_ids.size();
+    const std::size_t registrable_tokens =
+        num_prompt_tokens.value_or(token_ids.size());
+
+    if (registrable_tokens > token_ids.size()) {
+        throw std::invalid_argument(
+            "num_prompt_tokens exceeds the number of tokens"
+        );
+    }
+
+    const std::size_t prompt_size = token_ids.size();
 
     const std::size_t prompt_blocks =
         prompt_size / block_size_ +
         (prompt_size % block_size_ != 0 ? 1 : 0);
 
-    // Always leave at least the final prompt token to be computed.
     const std::size_t max_cached_blocks =
         prompt_size == 0 ? 0 : (prompt_size - 1) / block_size_;
 
@@ -80,7 +87,6 @@ bool KVCacheManager::allocate_for_prefill(
         );
     }
 
-    // Validate the cached prefix before changing references or LRU state.
     std::unordered_set<BlockId> seen;
     seen.reserve(cached_block_ids.size());
 
@@ -125,8 +131,6 @@ bool KVCacheManager::allocate_for_prefill(
     const std::size_t new_blocks =
         prompt_blocks - cached_block_ids.size();
 
-    // Reactivating cached hits removes them from the evictor.
-    // Include this reduction in the capacity preflight.
     if (
         new_blocks >
         std::numeric_limits<std::size_t>::max() -
@@ -151,12 +155,14 @@ bool KVCacheManager::allocate_for_prefill(
         cached_block_ids.end()
     );
 
-    state.prompt_token_ids = prompt_token_ids;
+    state.prompt_token_ids.assign(
+        token_ids.begin(),
+        token_ids.begin() + static_cast<std::ptrdiff_t>(registrable_tokens)
+    );
 
     state.num_cached_tokens =
         cached_block_ids.size() * block_size_;
 
-    // The cached prefix already has valid K/V.
     state.computed_tokens = state.num_cached_tokens;
 
     requests_.reserve(requests_.size() + 1);
@@ -176,7 +182,6 @@ bool KVCacheManager::allocate_for_prefill(
         pool_.incref(id, pool_.generation(id));
     }
 
-    // Evict only the shortfall after using already-free blocks.
     const std::size_t free_blocks = allocator_.free_count();
 
     const std::size_t blocks_to_evict =
@@ -227,19 +232,15 @@ void KVCacheManager::register_completed_blocks(
         return;
     }
 
-    // D-015: only complete blocks wholly inside the original prompt
-    // are eligible for registration.
     const std::size_t eligible_tokens =
         std::min(computed_tokens, request.prompt_token_ids.size());
 
     const std::size_t complete_prompt_blocks =
         eligible_tokens / block_size_;
 
-    // Process blocks in parent-to-child order.
     for (std::size_t i = 0; i < complete_prompt_blocks; ++i) {
         const BlockId block_id = request.block_table[i];
 
-        // Matched prefix blocks already have registrations.
         if (prefix_cache_.is_registered(block_id)) {
             continue;
         }
@@ -267,7 +268,6 @@ void KVCacheManager::register_completed_blocks(
         );
 
         if (!registered) {
-            // R3: do not register descendants of a duplicate block.
             request.registration_stopped = true;
             break;
         }
@@ -285,7 +285,6 @@ bool KVCacheManager::append_slot(std::uint64_t request_id) {
 
     RequestState& request = request_it->second;
 
-    // The next token position determines the required block.
     const std::size_t required_block =
         request.computed_tokens / block_size_;
 
@@ -299,7 +298,6 @@ bool KVCacheManager::append_slot(std::uint64_t request_id) {
         );
     }
 
-    // R4: check capacity before evicting anything.
     if (!can_allocate(1)) {
         return false;
     }
@@ -326,7 +324,6 @@ void KVCacheManager::free_request(std::uint64_t request_id) {
 
     RequestState& request = request_it->second;
 
-    // R1: release blocks in reverse order, tail first.
     for (
         auto it = request.block_table.rbegin();
         it != request.block_table.rend();
@@ -338,16 +335,13 @@ void KVCacheManager::free_request(std::uint64_t request_id) {
         const std::uint32_t remaining =
             pool_.decref(id, generation);
 
-        // Another request still references this block.
         if (remaining != 0) {
             continue;
         }
 
         if (prefix_cache_.is_registered(id)) {
-            // ACTIVE -> CACHED
             evictor_.add(id);
         } else {
-            // ACTIVE -> FREE
             allocator_.free(std::vector<BlockId>{id});
         }
     }
@@ -371,4 +365,4 @@ std::size_t KVCacheManager::num_cached_blocks() const noexcept {
     return evictor_.size();
 }
 
-}  // namespace servellm
+}

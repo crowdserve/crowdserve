@@ -12,8 +12,6 @@
 #include <vector>
 
 namespace servellm {
-
-// Test-only accessor. Never exposed through the public API or pybind11.
 class PrefixCacheTestAccessor {
 public:
     using EntrySnapshot = std::tuple<
@@ -70,8 +68,6 @@ public:
         return cache.metadata_.at(block_id).has_value();
     }
 
-    // Injects a synthetic entry into a chosen hash bucket.
-    // This lets tests force a collision without changing production hashing.
     static void inject_collision_entry(
         PrefixCache& cache,
         std::uint64_t hash,
@@ -99,12 +95,11 @@ public:
     }
 };
 
-}  // namespace servellm
+}
 
 using namespace servellm;
 
 namespace {
-
 constexpr BlockId kRootParentId = 0xFFFFFFFF;
 
 std::uint64_t test_namespace_hash() {
@@ -159,11 +154,7 @@ void expect_failure_preserves_state(
     );
 }
 
-}  // namespace
-
-// --------------------------------------------------
-// Existing hashing tests
-// --------------------------------------------------
+}
 
 TEST(PrefixCacheTest, NamespaceHashMatchesKnownVector) {
     const auto hash = PrefixCache::namespace_hash(
@@ -212,10 +203,6 @@ TEST(PrefixCacheTest, IncompleteBlockProducesNoHash) {
 
     EXPECT_TRUE(cache.block_hashes(tokens).empty());
 }
-
-// --------------------------------------------------
-// Registration and lookup
-// --------------------------------------------------
 
 TEST(PrefixCacheTest, RegisterRootBlockAndMatch) {
     BlockPool pool(2);
@@ -334,10 +321,6 @@ TEST(PrefixCacheTest, DifferentNamespacesNeverMatch) {
     EXPECT_TRUE(cache_b.match(tokens).empty());
 }
 
-// --------------------------------------------------
-// Collision handling
-// --------------------------------------------------
-
 TEST(PrefixCacheTest, ForcedHashCollisionNeverReturnsWrongBlock) {
     BlockPool pool(3);
     BlockAllocator allocator(pool);
@@ -351,7 +334,6 @@ TEST(PrefixCacheTest, ForcedHashCollisionNeverReturnsWrongBlock) {
     const auto requested_hash =
         cache.block_hashes(requested_tokens)[0];
 
-    // Put a wrong-token candidate into the requested hash bucket.
     PrefixCacheTestAccessor::inject_collision_entry(
         cache,
         requested_hash,
@@ -361,7 +343,6 @@ TEST(PrefixCacheTest, ForcedHashCollisionNeverReturnsWrongBlock) {
         0
     );
 
-    // Register the correct block under the same hash.
     ASSERT_TRUE(
         cache.register_block(
             ids[2],
@@ -381,7 +362,6 @@ TEST(PrefixCacheTest, ForcedHashCollisionNeverReturnsWrongBlock) {
 
     EXPECT_EQ(cache.num_entries(), 2);
 
-    // Lookup must skip the wrong candidate and return the correct block.
     EXPECT_EQ(
         cache.match(requested_tokens),
         std::vector<BlockId>{ids[2]}
@@ -414,7 +394,6 @@ TEST(PrefixCacheTest, MatchRejectsWrongParentBlockId) {
 
     const auto child_hash = cache.block_hashes(prompt)[1];
 
-    // Same tokens and hash, but the parent physical ID is wrong.
     PrefixCacheTestAccessor::inject_collision_entry(
         cache,
         child_hash,
@@ -455,7 +434,6 @@ TEST(PrefixCacheTest, MatchRejectsWrongParentGeneration) {
 
     const auto child_hash = cache.block_hashes(prompt)[1];
 
-    // Correct parent ID and tokens, but stale generation.
     PrefixCacheTestAccessor::inject_collision_entry(
         cache,
         child_hash,
@@ -470,10 +448,6 @@ TEST(PrefixCacheTest, MatchRejectsWrongParentGeneration) {
         std::vector<BlockId>{parent_id}
     );
 }
-
-// --------------------------------------------------
-// Duplicate registration
-// --------------------------------------------------
 
 TEST(PrefixCacheTest, IdenticalRegistrationReturnsFalseWithoutMutation) {
     BlockPool pool(2);
@@ -517,10 +491,6 @@ TEST(PrefixCacheTest, IdenticalRegistrationReturnsFalseWithoutMutation) {
 
     EXPECT_EQ(cache.num_entries(), 1);
 }
-
-// --------------------------------------------------
-// Registration validation order and atomicity
-// --------------------------------------------------
 
 TEST(PrefixCacheTest, InvalidChildIdTakesPrecedenceOverWrongTokenCount) {
     BlockPool pool(2);
@@ -646,7 +616,6 @@ TEST(PrefixCacheTest, RejectsMissingParent) {
     const auto ids = allocator.allocate(2);
     const auto tokens = make_tokens(0);
 
-    // Parent is allocated but has not been registered.
     expect_failure_preserves_state<std::invalid_argument>(
         cache,
         [&] {
@@ -694,10 +663,6 @@ TEST(PrefixCacheTest, RejectsStaleParentGeneration) {
         }
     );
 }
-
-// --------------------------------------------------
-// Unregistration
-// --------------------------------------------------
 
 TEST(PrefixCacheTest, UnregisterRemovesEntryAndClearsMetadata) {
     BlockPool pool(2);
