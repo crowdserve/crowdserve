@@ -69,6 +69,9 @@ class EngineThread:
             self._commands.put(_Submit(handle, list(prompt_token_ids), params, on_output))
         return handle
 
+    def is_running(self) -> bool:
+        return self._accepting
+
     def stats(self) -> dict:
         return dict(self._stats)
 

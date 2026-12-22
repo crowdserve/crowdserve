@@ -1,0 +1,535 @@
+import http.client
+import json
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+
+import openai
+import pytest
+import uvicorn
+from test_engine import make_engine
+from test_generation import IdTokenizer
+from test_runtime_scheduler import STATS_KEYS
+
+import servellm.engine as engine_module
+from servellm.config import EngineConfig
+from servellm.engine import generate
+from servellm.sampling import SamplingParams
+from servellm.server import create_app, main, parse_args
+
+TIMEOUT = 30
+PROMPT = "1000 1001 1002 1003 1004"
+
+
+class ChatIdTokenizer(IdTokenizer):
+    def apply_chat(self, messages):
+        return self.encode(" ".join(message["content"] for message in messages))
+
+
+class RunningServer:
+    def __init__(self, port, app, engines):
+        self.port = port
+        self.app = app
+        self.engines = engines
+        self.client = openai.OpenAI(
+            base_url=f"http://127.0.0.1:{port}/v1", api_key="unused", max_retries=0, timeout=TIMEOUT
+        )
+
+    def request(self, path, body=None, raw=None):
+        data = raw if raw is not None else None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=data)
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                return response.status, response.headers, response.read().decode()
+        except urllib.error.HTTPError as error:
+            return error.code, error.headers, error.read().decode()
+
+    def json(self, path, body=None, raw=None):
+        status, _, text = self.request(path, body, raw)
+        return status, json.loads(text)
+
+    def open_request(self, body, path="/v1/completions"):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=TIMEOUT)
+        connection.request("POST", path, json.dumps(body))
+        return connection
+
+    def wait_for_stats(self, **expected):
+        def matches():
+            stats = self.json("/stats")[1]
+            return all(stats.get(key) == value for key, value in expected.items())
+
+        wait_until(matches)
+
+
+def wait_until(condition):
+    deadline = time.monotonic() + TIMEOUT
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.01)
+
+
+@contextmanager
+def serve(tiny_checkpoint, gate=None, **engine_options):
+    engine_options.setdefault("max_num_seqs", 8)
+    engines = []
+
+    def load_engine(config):
+        if gate is not None:
+            assert gate.wait(TIMEOUT)
+        engines.append(make_engine(tiny_checkpoint, **engine_options))
+        return engines[0]
+
+    config = EngineConfig(
+        model_path=str(tiny_checkpoint),
+        model_id="tiny",
+        device="cpu",
+        num_blocks=256,
+        max_model_len=engine_options.get("max_model_len", 4096),
+    )
+    app = create_app(config, load_engine, lambda config: ChatIdTokenizer())
+    server = uvicorn.Server(
+        uvicorn.Config(app, port=0, log_level="warning", timeout_graceful_shutdown=2)
+    )
+    thread = threading.Thread(target=server.run)
+    thread.start()
+    try:
+        wait_until(lambda: server.started)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        running = RunningServer(port, app, engines)
+        if gate is None:
+            wait_until(lambda: running.request("/health")[0] == 200)
+        yield running
+    finally:
+        if gate is not None:
+            gate.set()
+        server.should_exit = True
+        thread.join(TIMEOUT)
+        assert not thread.is_alive()
+
+
+@pytest.fixture(scope="module")
+def server(tiny_checkpoint):
+    with serve(tiny_checkpoint) as running:
+        yield running
+
+
+@pytest.fixture(scope="module")
+def expected(tiny_checkpoint):
+    return generate(
+        make_engine(tiny_checkpoint), [PROMPT], SamplingParams(temperature=0, max_tokens=12)
+    )[0]
+
+
+def events(text):
+    assert text.endswith("\n\n")
+    return [part.removeprefix("data: ") for part in text.strip().split("\n\n")]
+
+
+def test_completion(server, expected):
+    reply = server.client.completions.create(
+        model="my-model", prompt=PROMPT, max_tokens=12, temperature=0
+    )
+
+    assert reply.id.startswith("cmpl-")
+    assert reply.object == "text_completion"
+    assert reply.model == "my-model"
+    assert abs(reply.created - time.time()) < TIMEOUT
+    assert reply.choices[0].text == expected
+    assert reply.choices[0].finish_reason == "length"
+    assert reply.usage.model_dump(exclude_none=True) == {
+        "prompt_tokens": 5,
+        "completion_tokens": 12,
+        "total_tokens": 17,
+    }
+
+
+def test_streamed_completion(server, expected):
+    chunks = list(
+        server.client.completions.create(
+            model="m", prompt=PROMPT, max_tokens=12, temperature=0, stream=True
+        )
+    )
+
+    assert len(chunks) == 13
+    assert "".join(chunk.choices[0].text for chunk in chunks) == expected
+    assert [chunk.choices[0].finish_reason for chunk in chunks] == [None] * 12 + ["length"]
+    assert chunks[-1].choices[0].text == ""
+    assert len({(chunk.id, chunk.created) for chunk in chunks}) == 1
+
+
+def test_chat(server, expected):
+    messages = [
+        {"role": "system", "content": "1000 1001"},
+        {"role": "user", "content": "1002 1003 1004"},
+    ]
+    reply = server.client.chat.completions.create(
+        model="m", messages=messages, max_completion_tokens=12, max_tokens=3, temperature=0
+    )
+
+    assert reply.id.startswith("chatcmpl-")
+    assert reply.object == "chat.completion"
+    assert reply.choices[0].message.role == "assistant"
+    assert reply.choices[0].message.content == expected
+    assert reply.usage.completion_tokens == 12
+
+
+def test_streamed_chat_with_usage(server, expected):
+    chunks = list(
+        server.client.chat.completions.create(
+            model="m",
+            messages=[{"role": "user", "content": PROMPT}],
+            max_tokens=12,
+            temperature=0,
+            stream=True,
+            stream_options={"include_usage": True},
+        )
+    )
+
+    assert chunks[0].object == "chat.completion.chunk"
+    assert chunks[0].choices[0].delta.role == "assistant"
+    assert chunks[0].choices[0].delta.content == ""
+    assert "".join(chunk.choices[0].delta.content or "" for chunk in chunks[:-1]) == expected
+    assert chunks[-2].choices[0].finish_reason == "length"
+    assert chunks[-1].choices == []
+    assert chunks[-1].usage.total_tokens == 17
+    assert all(chunk.usage is None for chunk in chunks[:-1])
+
+
+def test_stream_format(server):
+    body = {"prompt": PROMPT, "max_tokens": 2, "temperature": 0, "stream": True}
+    status, headers, text = server.request("/v1/completions", body)
+    parts = events(text)
+
+    assert status == 200
+    assert headers["content-type"].startswith("text/event-stream")
+    assert headers["cache-control"] == "no-cache"
+    assert parts[-1] == "[DONE]"
+    assert json.loads(parts[0])["model"] == "tiny"
+    assert all("usage" not in json.loads(part) for part in parts[:-1])
+
+
+def test_stop_string(server, expected):
+    stop = expected.split()[4]
+    reply = server.client.completions.create(
+        model="m", prompt=PROMPT, max_tokens=12, temperature=0, stop=stop
+    )
+    assert reply.choices[0].text == expected[: expected.index(stop)]
+    assert reply.choices[0].finish_reason == "stop"
+
+
+def test_seeded_sampling_is_reproducible(server):
+    texts = {
+        server.client.completions.create(
+            model="m", prompt=PROMPT, max_tokens=8, seed=5, extra_body={"top_k": 50}
+        )
+        .choices[0]
+        .text
+        for _ in range(2)
+    }
+    assert len(texts) == 1
+
+
+def test_concurrent_requests(server, tiny_checkpoint):
+    prompts = [" ".join(map(str, range(1000 + 40 * i, 1003 + 42 * i))) for i in range(16)]
+    params = SamplingParams(temperature=0, max_tokens=8)
+    expected = generate(make_engine(tiny_checkpoint), prompts, params)
+
+    def complete(item):
+        index, prompt = item
+        options = {"model": "m", "prompt": prompt, "max_tokens": 8, "temperature": 0}
+        if index % 2:
+            stream = server.client.completions.create(**options, stream=True)
+            return "".join(chunk.choices[0].text for chunk in stream)
+        return server.client.completions.create(**options).choices[0].text
+
+    with ThreadPoolExecutor(16) as pool:
+        assert list(pool.map(complete, enumerate(prompts))) == expected
+
+
+BAD_FIELDS = [
+    ({"n": 2}, "unsupported_parameter"),
+    ({"n": True}, "unsupported_parameter"),
+    ({"logprobs": 1}, "unsupported_parameter"),
+    ({"logprobs": 0}, "unsupported_parameter"),
+    ({"tools": [{}]}, "unsupported_parameter"),
+    ({"max_tokens": 0}, "invalid_value"),
+    ({"max_tokens": 1.5}, "invalid_value"),
+    ({"max_tokens": True}, "invalid_value"),
+    ({"temperature": -1}, "invalid_value"),
+    ({"temperature": "1"}, "invalid_value"),
+    ({"temperature": 10**400}, "invalid_value"),
+    ({"top_p": 0}, "invalid_value"),
+    ({"top_p": 1.1}, "invalid_value"),
+    ({"top_k": -2}, "invalid_value"),
+    ({"stop": ""}, "invalid_value"),
+    ({"stop": ["a"] * 5}, "invalid_value"),
+    ({"stop": [1]}, "invalid_value"),
+    ({"stop": {}}, "invalid_value"),
+    ({"seed": 2**63}, "invalid_value"),
+    ({"stream": 1}, "invalid_value"),
+    ({"stream_options": 1}, "invalid_value"),
+    ({"stream_options": {"include_usage": 1}}, "invalid_value"),
+    ({"model": 3}, "invalid_value"),
+    ({"model": "\ud800"}, "invalid_value"),
+]
+
+
+@pytest.mark.parametrize(("fields", "code"), BAD_FIELDS)
+def test_bad_fields(server, fields, code):
+    for path, base in (
+        ("/v1/completions", {"prompt": PROMPT}),
+        ("/v1/chat/completions", {"messages": [{"role": "user", "content": PROMPT}]}),
+    ):
+        status, body = server.json(path, base | fields)
+        assert status == 400
+        assert set(body) == {"error"}
+        assert set(body["error"]) == {"message", "type", "code"}
+        assert body["error"]["type"] == "invalid_request_error"
+        assert body["error"]["code"] == code
+
+
+BAD_BODIES = [
+    ("/v1/completions", {}, "missing_field"),
+    ("/v1/completions", {"prompt": None}, "missing_field"),
+    ("/v1/completions", {"prompt": [PROMPT]}, "unsupported_parameter"),
+    ("/v1/completions", {"prompt": ""}, "invalid_value"),
+    ("/v1/completions", {"prompt": " "}, "invalid_value"),
+    ("/v1/completions", {"prompt": 5}, "invalid_value"),
+    ("/v1/completions", {"prompt": "7 " * 4096}, "context_length_exceeded"),
+    ("/v1/completions", {"prompt": "7 " * 4096, "stream": True}, "context_length_exceeded"),
+    ("/v1/completions", [], "invalid_json"),
+    ("/v1/chat/completions", {}, "missing_field"),
+    ("/v1/chat/completions", {"messages": []}, "invalid_value"),
+    ("/v1/chat/completions", {"messages": ["hi"]}, "invalid_value"),
+    ("/v1/chat/completions", {"messages": [{"role": "tool", "content": "1"}]}, "invalid_value"),
+    ("/v1/chat/completions", {"messages": [{"role": "user"}]}, "invalid_value"),
+    ("/v1/chat/completions", {"messages": [{"role": "user", "content": [1]}]}, "invalid_value"),
+    (
+        "/v1/chat/completions",
+        {"messages": [{"role": "user", "content": "1"}], "max_completion_tokens": 0},
+        "invalid_value",
+    ),
+]
+
+
+@pytest.mark.parametrize(("path", "body", "code"), BAD_BODIES)
+def test_bad_bodies(server, path, body, code):
+    status, reply = server.json(path, body)
+    assert (status, reply["error"]["code"]) == (400, code)
+
+
+@pytest.mark.parametrize("raw", [b"", b"{", b"\xff", b'{"prompt": "1", "temperature": NaN}'])
+def test_invalid_json(server, raw):
+    status, reply = server.json("/v1/completions", raw=raw)
+    assert (status, reply["error"]["code"]) == (400, "invalid_json")
+
+
+def test_null_and_unknown_fields_are_ignored(server, expected):
+    body = {"prompt": PROMPT, "max_tokens": 12, "temperature": 0}
+    body |= dict.fromkeys(["n", "stop", "seed", "tools", "logprobs", "stream", "top_p", "model"])
+    status, reply = server.json("/v1/completions", body | {"unknown": 1})
+    assert status == 200
+    assert reply["choices"][0]["text"] == expected
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_request_larger_than_the_pool(tiny_checkpoint, stream):
+    with serve(tiny_checkpoint, num_blocks=2) as server:
+        body = {"prompt": PROMPT, "max_tokens": 100, "stream": stream}
+        status, reply = server.json("/v1/completions", body)
+        assert (status, reply["error"]["code"]) == (400, "context_length_exceeded")
+        assert server.request("/health")[0] == 200
+
+
+def test_stats_and_health(server):
+    status, stats = server.json("/stats")
+    assert status == 200
+    assert set(stats) == STATS_KEYS
+    assert server.json("/health") == (200, {"status": "ok"})
+
+
+@pytest.fixture
+def never_stop(monkeypatch):
+    monkeypatch.setattr(engine_module, "sample", lambda logits, params, generator: 7)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_disconnect_releases_running_and_queued_requests(tiny_checkpoint, never_stop, stream):
+    body = {"prompt": PROMPT, "max_tokens": 3000, "stream": stream}
+    with serve(tiny_checkpoint, max_num_seqs=1) as server:
+        running = server.open_request(body)
+        server.wait_for_stats(num_running=1)
+        if stream:
+            response = running.getresponse()
+            assert response.readline().startswith(b"data: ")
+        queued = server.open_request(body)
+        server.wait_for_stats(num_running=1, num_waiting=1)
+
+        queued.sock.close()
+        queued.close()
+        server.wait_for_stats(num_running=1, num_waiting=0)
+
+        if stream:
+            response.close()
+        running.close()
+        server.wait_for_stats(num_running=0, num_waiting=0, active_blocks=0)
+
+
+def test_loading_state(tiny_checkpoint):
+    gate = threading.Event()
+    with serve(tiny_checkpoint, gate=gate) as server:
+        for path, body in (
+            ("/health", None),
+            ("/stats", None),
+            ("/v1/completions", {"prompt": PROMPT}),
+        ):
+            status, reply = server.json(path, body)
+            assert (status, reply["error"]["code"]) == (503, "engine_loading")
+            assert reply["error"]["type"] == "server_error"
+        gate.set()
+        wait_until(lambda: server.request("/health")[0] == 200)
+
+
+def test_engine_failure(tiny_checkpoint, monkeypatch):
+    calls = 0
+
+    def fail_later(logits, params, generator):
+        nonlocal calls
+        calls += 1
+        if calls > 3:
+            raise RuntimeError("broken")
+        return 7
+
+    monkeypatch.setattr(engine_module, "sample", fail_later)
+    with serve(tiny_checkpoint) as server:
+        body = {"prompt": PROMPT, "max_tokens": 50, "stream": True}
+        status, _, text = server.request("/v1/completions", body)
+        parts = [json.loads(part) for part in events(text)]
+        assert status == 200
+        assert len(parts) == 4
+        assert parts[-1]["error"]["code"] == "engine_failed"
+
+        for path, payload in (("/health", None), ("/v1/completions", {"prompt": PROMPT})):
+            status, reply = server.json(path, payload)
+            assert (status, reply["error"]["code"]) == (503, "engine_failed")
+
+
+def test_engine_failure_before_the_first_result(tiny_checkpoint, monkeypatch):
+    def fail(logits, params, generator):
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(engine_module, "sample", fail)
+    with serve(tiny_checkpoint) as server:
+        status, reply = server.json("/v1/completions", {"prompt": PROMPT, "stream": True})
+        assert (status, reply["error"]["code"]) == (503, "engine_failed")
+
+
+def test_unexpected_error_is_a_500(server, monkeypatch):
+    def broken(text):
+        raise KeyError("tokenizer")
+
+    monkeypatch.setattr(server.app.state.server.tokenizer, "encode", broken)
+    status, reply = server.json("/v1/completions", {"prompt": PROMPT})
+    assert (status, reply["error"]["code"]) == (500, "internal_error")
+
+
+def test_shutdown_ends_open_streams(tiny_checkpoint, never_stop):
+    with serve(tiny_checkpoint) as server:
+        connection = server.open_request({"prompt": PROMPT, "max_tokens": 4000, "stream": True})
+        assert connection.getresponse().readline().startswith(b"data: ")
+    assert server.engines[0].stats()["active_blocks"] == 0
+    connection.close()
+
+
+def test_flags():
+    config, host, port = parse_args(["--model", "path", "--device", "cpu", "--num-blocks", "9"])
+    assert (config.model_path, config.device, config.num_blocks) == ("path", "cpu", 9)
+    assert (host, port, config.enable_prefix_caching) == ("127.0.0.1", 8000, True)
+
+    config, host, port = parse_args(
+        [
+            "--model",
+            "p",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "1",
+            "--device",
+            "cuda",
+            "--gpu-memory-fraction",
+            "0.4",
+            "--max-model-len",
+            "64",
+            "--max-num-seqs",
+            "3",
+            "--max-num-batched-tokens",
+            "128",
+            "--no-prefix-caching",
+        ]
+    )
+    assert (host, port) == ("0.0.0.0", 1)
+    assert (config.gpu_memory_fraction, config.max_model_len) == (0.4, 64)
+    assert (config.max_num_seqs, config.max_num_batched_tokens) == (3, 128)
+    assert not config.enable_prefix_caching
+
+
+@pytest.mark.parametrize(
+    "argv", [[], ["--model", "p", "--device", "cpu"], ["--model", "p", "--reply-caching"]]
+)
+def test_bad_flags(argv):
+    with pytest.raises(SystemExit) as error:
+        main(argv)
+    assert error.value.code == 2
+
+
+def test_failed_load_exits_with_1(tmp_path):
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    command = [sys.executable, "-m", "servellm.server", "--model", str(tmp_path / "missing")]
+    command += ["--device", "cpu", "--num-blocks", "8", "--port", str(port)]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=120, check=False)
+    assert result.returncode == 1
+    assert "Loading the engine failed" in result.stderr
+
+
+@pytest.mark.hf_weights
+def test_real_model_chat(weights_dir):
+    config = EngineConfig(model_path=str(weights_dir), device="cpu", num_blocks=64)
+    server = uvicorn.Server(uvicorn.Config(create_app(config), port=0, log_level="warning"))
+    thread = threading.Thread(target=server.run)
+    thread.start()
+    try:
+        wait_until(lambda: server.started)
+        running = RunningServer(server.servers[0].sockets[0].getsockname()[1], None, [])
+        wait_until(lambda: running.request("/health")[0] == 200)
+        reply = running.client.chat.completions.create(
+            model="qwen",
+            messages=[{"role": "user", "content": "What is the capital of France?"}],
+            max_tokens=32,
+            temperature=0,
+        )
+        assert "Paris" in reply.choices[0].message.content
+    finally:
+        server.should_exit = True
+        thread.join(TIMEOUT)
+
+
+@pytest.mark.gpu
+@pytest.mark.hf_weights
+def test_two_engines_share_one_gpu(weights_dir):
+    engines = [
+        engine_module.LLMEngine(
+            EngineConfig(model_path=str(weights_dir), device="cuda", gpu_memory_fraction=fraction)
+        )
+        for fraction in (0.4, 0.8)
+    ]
+    params = SamplingParams(temperature=0, max_tokens=8)
+    texts = [generate(engine, ["The capital of France is"], params)[0] for engine in engines]
+    assert texts[0] == texts[1]
