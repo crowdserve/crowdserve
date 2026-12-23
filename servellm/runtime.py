@@ -263,7 +263,7 @@ def allocate_kv_cache(
 def compute_num_blocks(model: LlamaModel, config: EngineConfig) -> int:
     """Compute the number of paged KV blocks available for the model."""
 
-    if config.device == "cpu":
+    if config.num_blocks is not None:
         return config.num_blocks
 
     device = torch.device(config.device)

@@ -387,9 +387,10 @@ def test_allocate_kv_cache_layers_are_independent():
     assert kv_cache[1][0][0, 0, 0, 0].item() == 0.0
 
 
-def test_compute_num_blocks_returns_config_value_on_cpu():
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_compute_num_blocks_returns_a_given_value(device):
     config = SimpleNamespace(
-        device="cpu",
+        device=device,
         num_blocks=128,
     )
 
@@ -439,6 +440,7 @@ def test_compute_num_blocks_profiles_model_on_cuda():
 
     config = SimpleNamespace(
         device="cuda",
+        num_blocks=None,
         block_size=16,
         max_model_len=16,
         max_num_batched_tokens=32,

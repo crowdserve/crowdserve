@@ -279,6 +279,25 @@ def test_second_turn_reuses_the_reply(reply_caching):
     assert runtime.schedule().num_cached_tokens.tolist() == [48 if reply_caching else 16]
 
 
+def test_shared_prefix_started_in_one_step_delays_reuse_by_one_turn():
+    runtime = make_runtime(reply_caching=True)
+    system = tokens(32)
+    histories = {1: system + tokens(16, 2000), 2: system + tokens(16, 3000)}
+
+    reused = []
+    for turn in range(3):
+        for request_id, history in histories.items():
+            runtime.add_request(10 * turn + request_id, history, 2)
+        reused.append(runtime.schedule().num_cached_tokens.tolist())
+        runtime.update([1, 1], [])
+        runtime.schedule()
+        runtime.update([2, 2], [10 * turn + request_id for request_id in histories])
+        for history in histories.values():
+            history += [1, 2, *tokens(14, 5000 + 100 * turn)]
+
+    assert reused == [[0, 0], [48, 32], [64, 64]]
+
+
 def test_last_sampled_token_never_completes_a_block():
     runtime = make_runtime(reply_caching=True)
     runtime.add_request(1, tokens(20), 12)

@@ -23,3 +23,13 @@ def test_apply_chat_adds_template_and_generation_prompt(tokenizer_dir):
     assert isinstance(ids, list) and all(isinstance(i, int) for i in ids)
     assert ids.count(IM_START) == 3
     assert tokenizer.decode(ids[-3:]).strip() == "assistant"
+
+
+def test_decoding_and_encoding_can_change_token_ids(tokenizer_dir):
+    tokenizer = Tokenizer(str(tokenizer_dir))
+    generated = tokenizer.encode("hel") + tokenizer.encode("lo")
+    encoded_again = tokenizer.encode(tokenizer.decode(generated))
+
+    assert tokenizer.decode(generated) == "hello"
+    assert encoded_again != generated
+    assert tokenizer.decode(encoded_again) == "hello"
