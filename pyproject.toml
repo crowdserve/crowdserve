@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff", "openai"]
+cuda = ["triton"]
 
 [tool.scikit-build]
 cmake.source-dir = "."
