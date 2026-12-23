@@ -31,21 +31,21 @@ class Side:
         self.manager = manager
 
 
-def make_cpp(capacity: int) -> Side:
+def make_cpp(capacity: int, reply_caching: bool = False) -> Side:
     pool = CppBlockPool(capacity)
     allocator = CppBlockAllocator(pool)
     prefix_cache = CppPrefixCache(pool, NAMESPACE_HASH)
     evictor = CppCacheEvictor()
-    manager = CppKVCacheManager(pool, allocator, prefix_cache, evictor, BLOCK_SIZE)
+    manager = CppKVCacheManager(pool, allocator, prefix_cache, evictor, BLOCK_SIZE, reply_caching)
     return Side(pool, allocator, prefix_cache, evictor, manager)
 
 
-def make_py(capacity: int) -> Side:
+def make_py(capacity: int, reply_caching: bool = False) -> Side:
     pool = PyBlockPool(capacity)
     allocator = PyBlockAllocator(pool)
     prefix_cache = PyPrefixCache(pool, NAMESPACE_HASH)
     evictor = PyCacheEvictor()
-    manager = PyKVCacheManager(pool, allocator, prefix_cache, evictor, BLOCK_SIZE)
+    manager = PyKVCacheManager(pool, allocator, prefix_cache, evictor, BLOCK_SIZE, reply_caching)
     return Side(pool, allocator, prefix_cache, evictor, manager)
 
 
@@ -77,9 +77,9 @@ def snapshot(side: Side) -> dict:
 class Pair:
     """Runs every manager call on the C++ runtime and the Python reference."""
 
-    def __init__(self, capacity: int = 8):
-        self.cpp = make_cpp(capacity)
-        self.py = make_py(capacity)
+    def __init__(self, capacity: int = 8, reply_caching: bool = False):
+        self.cpp = make_cpp(capacity, reply_caching)
+        self.py = make_py(capacity, reply_caching)
         self.request_ids: set[int] = set()
 
     def call(self, name: str, *args):
@@ -342,6 +342,89 @@ def test_num_prompt_tokens_limits_registration():
     pair.release(1)
 
 
+def registered(pair: Pair, request_id: int) -> list[bool]:
+    table = pair.cpp.manager.block_table(request_id)
+    return [pair.cpp.prefix_cache.is_registered(block_id) for block_id in table]
+
+
+def decode(pair: Pair, request_id: int, computed: int, token: int):
+    pair.call("append_token", request_id, token)
+    assert pair.call("append_slot", request_id) is True
+    pair.call("register_completed_blocks", request_id, computed + 1)
+
+
+@pytest.mark.parametrize("reply_caching", [False, True])
+def test_blocks_with_generated_tokens_are_registered_once_computed(reply_caching):
+    pair = Pair(8, reply_caching)
+    prompt = make_tokens(20)
+    reply = make_tokens(29, 500)
+
+    assert pair.admit(1, prompt) is True
+    pair.call("register_completed_blocks", 1, 20)
+    assert registered(pair, 1) == [True, False]
+
+    for i, token in enumerate(reply[:11]):
+        decode(pair, 1, 20 + i, token)
+    assert registered(pair, 1) == [True, False]
+
+    decode(pair, 1, 31, reply[11])
+    assert registered(pair, 1) == [True, reply_caching]
+
+    for i, token in enumerate(reply[12:27]):
+        decode(pair, 1, 32 + i, token)
+    pair.call("append_token", 1, reply[27])
+    assert registered(pair, 1) == [True, reply_caching, False]
+
+    pair.release(1)
+    history = prompt + reply
+    assert len(pair.match(history)) == (2 if reply_caching else 1)
+
+
+@pytest.mark.parametrize("reply_caching", [False, True])
+def test_known_tokens_without_kv_are_not_registered(reply_caching):
+    pair = Pair(8, reply_caching)
+    assert pair.admit(1, make_tokens(48)) is True
+    for computed, expected in ((16, 1), (31, 1), (32, 2), (47, 2), (48, 3)):
+        pair.call("register_completed_blocks", 1, computed)
+        assert sum(registered(pair, 1)) == expected
+
+
+def test_resumed_tokens_are_registered_only_with_reply_caching():
+    for reply_caching in (False, True):
+        pair = Pair(8, reply_caching)
+        assert pair.admit(1, make_tokens(48), None, 20) is True
+        pair.call("register_completed_blocks", 1, 48)
+        assert registered(pair, 1) == [True, reply_caching, reply_caching]
+
+
+def test_duplicate_reply_stops_the_chain():
+    pair = Pair(8, True)
+    prompt = make_tokens(16)
+    for request_id in (1, 2):
+        assert pair.admit(request_id, prompt) is True
+    for request_id in (1, 2):
+        pair.call("register_completed_blocks", request_id, 16)
+        for i, token in enumerate(make_tokens(16, 700)):
+            decode(pair, request_id, 16 + i, token)
+
+    assert registered(pair, 1) == [True, True]
+    assert registered(pair, 2) == [False, False]
+    pair.release(2)
+    pair.release(1)
+
+
+def test_append_token_errors():
+    pair = Pair(4, True)
+    pair.expect_error(RuntimeError, "append_token", 9, 1)
+
+    assert pair.admit(1, make_tokens(5)) is True
+    pair.expect_error(RuntimeError, "append_token", 1, 7)
+    pair.call("register_completed_blocks", 1, 5)
+    assert pair.call("append_token", 1, 7) is None
+    pair.expect_error(RuntimeError, "append_token", 1, 8)
+    pair.release(1)
+
+
 def test_unknown_requests_and_invalid_inputs():
     pair = Pair(4)
 
@@ -371,6 +454,52 @@ def test_unknown_requests_and_invalid_inputs():
     pair.expect_error(IndexError, "allocate_for_prefill", 2, make_tokens(33), [4])
 
     pair.release(1)
+
+
+def run_random_replies(reply_caching: bool) -> int:
+    reused = 0
+    for seed in range(10):
+        rng = random.Random(seed)
+        pair = Pair(12, reply_caching)
+        live: dict[int, list[int]] = {}
+        finished = [make_tokens(20), make_tokens(16, 300)]
+
+        for step in range(200):
+            action = rng.random()
+            if action < 0.15 or not live:
+                history = rng.choice(finished[-3:])
+                prompt = history[: rng.randint(len(history) // 2, len(history))] + make_tokens(
+                    rng.randint(1, 9), 1000 + 10 * rng.randrange(5)
+                )
+                cached = pair.match(prompt)[: (len(prompt) - 1) // BLOCK_SIZE]
+                if pair.admit(step, prompt, cached) is True:
+                    pair.call("register_completed_blocks", step, len(prompt))
+                    live[step] = prompt
+                    reused += len(cached)
+            elif action < 0.93:
+                request_id = rng.choice(sorted(live))
+                tokens = live[request_id]
+                if pair.call("append_slot", request_id) is True:
+                    tokens.append(rng.randrange(3))
+                    pair.call("append_token", request_id, tokens[-1])
+                    pair.call("register_completed_blocks", request_id, len(tokens))
+                else:
+                    pair.release(request_id)
+                    finished.append(live.pop(request_id))
+            else:
+                request_id = rng.choice(sorted(live))
+                pair.release(request_id)
+                finished.append(live.pop(request_id))
+
+        for request_id in sorted(live):
+            pair.release(request_id)
+        assert all(not block[2] for block in snapshot(pair.cpp)["blocks"])
+    return reused
+
+
+def test_randomized_replies():
+    without, with_replies = run_random_replies(False), run_random_replies(True)
+    assert 0 < without < with_replies
 
 
 def test_randomized_differential_lifecycle():

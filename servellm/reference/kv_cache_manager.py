@@ -10,7 +10,8 @@ REQUIRED_BLOCK_SIZE = 16
 @dataclass
 class _RequestState:
     block_table: list[int] = field(default_factory=list)
-    prompt_token_ids: list[int] = field(default_factory=list)
+    token_ids: list[int] = field(default_factory=list)
+    num_prompt_tokens: int = 0
     computed_tokens: int = 0
     num_cached_tokens: int = 0
     registration_stopped: bool = False
@@ -26,6 +27,7 @@ class KVCacheManager:
         prefix_cache: PrefixCache,
         evictor: CacheEvictor,
         block_size: int,
+        enable_reply_caching: bool = False,
     ) -> None:
         if block_size != REQUIRED_BLOCK_SIZE:
             raise ValueError("KVCacheManager requires a block size of 16")
@@ -35,6 +37,7 @@ class KVCacheManager:
         self.prefix_cache = prefix_cache
         self.evictor = evictor
         self._block_size = block_size
+        self._enable_reply_caching = enable_reply_caching
         self._requests: dict[int, _RequestState] = {}
 
     def can_allocate(self, count: int) -> bool:
@@ -113,7 +116,8 @@ class KVCacheManager:
 
         state = _RequestState(
             block_table=list(cached_block_ids),
-            prompt_token_ids=list(token_ids[:num_prompt_tokens]),
+            token_ids=list(token_ids),
+            num_prompt_tokens=num_prompt_tokens,
             computed_tokens=len(cached_block_ids) * block_size,
             num_cached_tokens=len(cached_block_ids) * block_size,
         )
@@ -150,10 +154,12 @@ class KVCacheManager:
             request.computed_tokens = computed_tokens
             return
 
-        eligible_tokens = min(computed_tokens, len(request.prompt_token_ids))
-        complete_prompt_blocks = eligible_tokens // self._block_size
+        registrable_tokens = (
+            len(request.token_ids) if self._enable_reply_caching else request.num_prompt_tokens
+        )
+        complete_blocks = min(computed_tokens, registrable_tokens) // self._block_size
 
-        for i in range(complete_prompt_blocks):
+        for i in range(complete_blocks):
             block_id = request.block_table[i]
 
             if self.prefix_cache.is_registered(block_id):
@@ -167,7 +173,7 @@ class KVCacheManager:
                 parent_generation = self.pool.generation(parent_id)
 
             start = i * self._block_size
-            block_tokens = request.prompt_token_ids[start : start + self._block_size]
+            block_tokens = request.token_ids[start : start + self._block_size]
 
             registered = self.prefix_cache.register_block(
                 block_id, parent_id, parent_generation, block_tokens
@@ -178,6 +184,17 @@ class KVCacheManager:
                 break
 
         request.computed_tokens = computed_tokens
+
+    def append_token(self, request_id: int, token_id: int) -> None:
+        request = self._requests.get(request_id)
+
+        if request is None:
+            raise RuntimeError("Unknown request ID")
+
+        if len(request.token_ids) != request.computed_tokens:
+            raise RuntimeError("A token can only follow tokens that all have K/V")
+
+        request.token_ids.append(token_id)
 
     def append_slot(self, request_id: int) -> bool:
         request = self._requests.get(request_id)

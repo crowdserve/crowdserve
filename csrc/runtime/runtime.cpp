@@ -14,12 +14,18 @@ Runtime::Runtime(
     bool enable_reply_caching
 )
     : num_blocks_(num_blocks),
-      enable_reply_caching_(enable_reply_caching),
       pool_(num_blocks),
       allocator_(pool_),
       prefix_cache_(pool_, namespace_hash),
       evictor_(),
-      manager_(pool_, allocator_, prefix_cache_, evictor_, block_size),
+      manager_(
+          pool_,
+          allocator_,
+          prefix_cache_,
+          evictor_,
+          block_size,
+          enable_reply_caching
+      ),
       scheduler_(
           manager_,
           prefix_cache_,
@@ -36,6 +42,9 @@ Runtime::Runtime(
     }
     if (max_num_seqs < 1 || max_num_seqs > max_num_batched_tokens) {
         throw std::invalid_argument("max_num_seqs must be in [1, max_num_batched_tokens]");
+    }
+    if (enable_reply_caching && !enable_prefix_caching) {
+        throw std::invalid_argument("enable_reply_caching needs enable_prefix_caching");
     }
 }
 

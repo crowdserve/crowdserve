@@ -23,7 +23,12 @@ def prompts() -> list[str]:
 
 
 def make_engine(
-    tiny_checkpoint, caching=True, max_num_seqs=2, max_model_len=4096, num_blocks=256
+    tiny_checkpoint,
+    caching=True,
+    max_num_seqs=2,
+    max_model_len=4096,
+    num_blocks=256,
+    reply_caching=False,
 ) -> LLMEngine:
     config = EngineConfig(
         model_path=str(tiny_checkpoint),
@@ -32,6 +37,7 @@ def make_engine(
         max_num_seqs=max_num_seqs,
         max_model_len=max_model_len,
         enable_prefix_caching=caching,
+        enable_reply_caching=reply_caching,
     )
     return LLMEngine(config, tokenizer=IdTokenizer())
 
@@ -103,17 +109,45 @@ def concurrent_expected(tiny_checkpoint):
     return [m2_generate(model, IdTokenizer(), prompt, params) for prompt in concurrent_prompts()]
 
 
+@pytest.mark.parametrize("reply_caching", [False, True])
 @pytest.mark.parametrize(("num_blocks", "preempts"), [(256, False), (20, True)])
 def test_forty_concurrent_requests_match_m2(
-    tiny_checkpoint, concurrent_expected, num_blocks, preempts
+    tiny_checkpoint, concurrent_expected, num_blocks, preempts, reply_caching
 ):
-    engine = make_engine(tiny_checkpoint, max_num_seqs=40, num_blocks=num_blocks)
+    engine = make_engine(
+        tiny_checkpoint, max_num_seqs=40, num_blocks=num_blocks, reply_caching=reply_caching
+    )
     params = SamplingParams(temperature=0, max_tokens=32)
 
     assert generate(engine, concurrent_prompts(), params) == concurrent_expected
     stats = engine.stats()
     assert (stats["num_preemptions"] > 0) == preempts
     assert stats["active_blocks"] == 0
+
+
+def test_conversations_match_m2_and_reuse_replies(tiny_checkpoint):
+    params = SamplingParams(temperature=0, max_tokens=32)
+    engines = [make_engine(tiny_checkpoint, reply_caching=on) for on in (False, True)]
+    conversations = concurrent_prompts(4)
+
+    for turn in range(3):
+        expected = [
+            m2_generate(engines[0].model, IdTokenizer(), prompt, params) for prompt in conversations
+        ]
+        for engine in engines:
+            assert generate(engine, conversations, params) == expected
+        conversations = [
+            f"{prompt} {reply} {3000 + turn} {3001 + turn}"
+            for prompt, reply in zip(conversations, expected, strict=True)
+        ]
+
+    off, on = (engine.stats()["reused_tokens"] for engine in engines)
+    assert on >= off + 2 * 4 * 16
+
+
+def test_reply_caching_needs_prefix_caching(tiny_checkpoint):
+    with pytest.raises(ValueError):
+        make_engine(tiny_checkpoint, caching=False, reply_caching=True)
 
 
 def test_requests_added_while_others_run_match_m2(tiny_checkpoint, concurrent_expected):
@@ -385,3 +419,37 @@ def test_real_model_concurrent_requests_with_preemption_match_m2(weights_dir):
 
     assert generate(engine, prompts, params) == expected
     assert engine.stats()["num_preemptions"] > 0
+
+
+@pytest.mark.hf_weights
+def test_real_model_two_turn_chat_with_reply_caching(weights_dir):
+    from servellm.tokenizer import Tokenizer
+
+    tokenizer = Tokenizer(str(weights_dir))
+    params = SamplingParams(temperature=0, max_tokens=64)
+    texts, reused = [], []
+    for reply_caching in (False, True):
+        config = EngineConfig(
+            model_path=str(weights_dir),
+            device="cpu",
+            num_blocks=64,
+            enable_reply_caching=reply_caching,
+        )
+        engine = LLMEngine(config, tokenizer=tokenizer)
+        messages = [{"role": "user", "content": "Tell me about the city of Paris."}]
+        replies = []
+        for question in ("What about Rome?", None):
+            engine.add_request(tokenizer.apply_chat(messages), params)
+            reply = ""
+            while engine.has_unfinished_requests():
+                reply += "".join(output.new_text for output in engine.step())
+            replies.append(reply)
+            messages += [
+                {"role": "assistant", "content": reply},
+                {"role": "user", "content": question},
+            ]
+        texts.append(replies)
+        reused.append(engine.stats()["reused_tokens"])
+
+    assert texts[0] == texts[1]
+    assert reused[1] > reused[0]

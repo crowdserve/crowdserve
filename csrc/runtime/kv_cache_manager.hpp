@@ -20,7 +20,8 @@ public:
         BlockAllocator& allocator,
         PrefixCache& prefix_cache,
         CacheEvictor& evictor,
-        std::size_t block_size
+        std::size_t block_size,
+        bool enable_reply_caching = false
     );
 
     [[nodiscard]] bool can_allocate(std::size_t count) const;
@@ -39,6 +40,11 @@ public:
 
     bool append_slot(std::uint64_t request_id);
 
+    void append_token(
+        std::uint64_t request_id,
+        std::int32_t token_id
+    );
+
     void free_request(std::uint64_t request_id);
 
     [[nodiscard]] std::vector<BlockId> block_table(
@@ -53,8 +59,9 @@ private:
 
     struct RequestState {
         std::vector<BlockId> block_table;
-        std::vector<std::int32_t> prompt_token_ids;
+        std::vector<std::int32_t> token_ids;
 
+        std::size_t num_prompt_tokens = 0;
         std::size_t computed_tokens = 0;
         std::size_t num_cached_tokens = 0;
 
@@ -69,6 +76,7 @@ private:
     CacheEvictor& evictor_;
 
     std::size_t block_size_;
+    bool enable_reply_caching_;
 
     std::unordered_map<std::uint64_t, RequestState> requests_;
 };

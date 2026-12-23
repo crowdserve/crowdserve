@@ -107,12 +107,19 @@ PYBIND11_MODULE(_runtime, m) {
                 BlockAllocator&,
                 PrefixCache&,
                 CacheEvictor&,
-                std::size_t
+                std::size_t,
+                bool
             >(),
             py::keep_alive<1, 2>(),
             py::keep_alive<1, 3>(),
             py::keep_alive<1, 4>(),
-            py::keep_alive<1, 5>()
+            py::keep_alive<1, 5>(),
+            py::arg("pool"),
+            py::arg("allocator"),
+            py::arg("prefix_cache"),
+            py::arg("evictor"),
+            py::arg("block_size"),
+            py::arg("enable_reply_caching") = false
         )
         .def("can_allocate", &KVCacheManager::can_allocate)
         .def(
@@ -128,6 +135,7 @@ PYBIND11_MODULE(_runtime, m) {
             &KVCacheManager::register_completed_blocks
         )
         .def("append_slot", &KVCacheManager::append_slot)
+        .def("append_token", &KVCacheManager::append_token)
         .def("free_request", &KVCacheManager::free_request)
         .def("block_table", &KVCacheManager::block_table)
         .def(

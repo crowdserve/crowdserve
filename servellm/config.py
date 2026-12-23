@@ -33,6 +33,9 @@ class EngineConfig:
         if self.max_num_seqs < 1 or self.max_num_seqs > self.max_num_batched_tokens:
             raise ValueError("max_num_seqs must be in [1, max_num_batched_tokens]")
 
+        if self.enable_reply_caching and not self.enable_prefix_caching:
+            raise ValueError("enable_reply_caching needs enable_prefix_caching")
+
         if self.block_size != 16:
             raise ValueError("block_size must be 16")
 

@@ -49,7 +49,6 @@ public:
 
 private:
     std::size_t num_blocks_;
-    bool enable_reply_caching_;
 
     BlockPool pool_;
     BlockAllocator allocator_;

@@ -32,7 +32,8 @@ Runtime make_runtime(
     std::size_t num_blocks = 64,
     std::size_t max_model_len = 4096,
     std::size_t max_num_seqs = 8,
-    bool enable_prefix_caching = true
+    bool enable_prefix_caching = true,
+    bool enable_reply_caching = false
 ) {
     return Runtime(
         num_blocks,
@@ -42,7 +43,7 @@ Runtime make_runtime(
         max_num_seqs,
         kNamespaceHash,
         enable_prefix_caching,
-        false
+        enable_reply_caching
     );
 }
 
@@ -171,7 +172,9 @@ TEST(RuntimeTest, StatsHasSpecSection10Keys) {
     EXPECT_EQ(stats.at("free_blocks"), 64U);
 }
 
-TEST(RuntimeTest, RandomWorkloadWithPreemption) {
+class RandomWorkloadTest : public ::testing::TestWithParam<bool> {};
+
+TEST_P(RandomWorkloadTest, PreemptsAndReleasesEverything) {
     constexpr std::size_t kNumBlocks = 12;
     constexpr std::size_t kMaxModelLen = 128;
     constexpr std::size_t kMaxNumSeqs = 5;
@@ -183,11 +186,13 @@ TEST(RuntimeTest, RandomWorkloadWithPreemption) {
             return std::uniform_int_distribution<int>(low, high)(rng);
         };
 
-        Runtime runtime = make_runtime(kNumBlocks, kMaxModelLen, kMaxNumSeqs);
+        Runtime runtime = make_runtime(kNumBlocks, kMaxModelLen, kMaxNumSeqs, true, GetParam());
         const std::vector<std::vector<std::int32_t>> prefixes = {
             make_tokens(32, 1000), make_tokens(16, 2000), {}};
 
         std::unordered_map<std::uint64_t, std::pair<std::size_t, std::size_t>> live;
+        std::unordered_map<std::uint64_t, std::vector<std::int32_t>> histories;
+        std::vector<std::int32_t> last_history;
         std::uint64_t next_id = 0;
 
         auto step = [&]() {
@@ -201,12 +206,14 @@ TEST(RuntimeTest, RandomWorkloadWithPreemption) {
                 auto& [outputs, max_new] = live.at(id);
                 ++outputs;
                 sampled.push_back(uniform(0, 99));
+                histories.at(id).push_back(sampled.back());
                 if (outputs == max_new || uniform(0, 29) == 0) {
                     finished.push_back(id);
                 }
             }
             runtime.update(sampled, finished);
             for (std::uint64_t id : finished) {
+                last_history = histories.at(id);
                 live.erase(id);
             }
             return true;
@@ -221,11 +228,16 @@ TEST(RuntimeTest, RandomWorkloadWithPreemption) {
                          static_cast<std::size_t>(uniform(1, 40)), uniform(3000, 9000))) {
                     prompt.push_back(token);
                 }
+                if (uniform(0, 9) < 4 && last_history.size() < 80) {
+                    prompt = last_history;
+                    prompt.push_back(uniform(3000, 9000));
+                }
                 const auto max_new = static_cast<std::size_t>(uniform(1, 50));
                 const std::size_t total = prompt.size() + max_new;
                 if (total <= kMaxModelLen && (total + kBlockSize - 1) / kBlockSize <= kNumBlocks) {
                     runtime.add_request(next_id, prompt, max_new);
                     live[next_id] = {0, max_new};
+                    histories[next_id] = prompt;
                     ++next_id;
                 }
             } else if (roll < 90) {
@@ -255,6 +267,36 @@ TEST(RuntimeTest, RandomWorkloadWithPreemption) {
         EXPECT_EQ(stats.at("num_running"), 0U);
         EXPECT_GT(stats.at("num_preemptions"), 0U);
     }
+}
+
+INSTANTIATE_TEST_SUITE_P(ReplyCaching, RandomWorkloadTest, ::testing::Bool());
+
+TEST(RuntimeTest, SecondTurnReusesTheReplyOnlyWithReplyCaching) {
+    for (const bool reply_caching : {false, true}) {
+        Runtime runtime = make_runtime(64, 4096, 8, true, reply_caching);
+        std::vector<std::int32_t> history = make_tokens(20);
+        runtime.add_request(1, history, 29);
+        for (std::int32_t token : make_tokens(29, 5000)) {
+            runtime.schedule();
+            history.push_back(token);
+            runtime.update(
+                {token},
+                history.size() == 49 ? std::vector<std::uint64_t>{1}
+                                     : std::vector<std::uint64_t>{}
+            );
+        }
+
+        history.push_back(9000);
+        runtime.add_request(2, history, 1);
+        EXPECT_EQ(
+            runtime.schedule().num_cached_tokens,
+            std::vector<std::int32_t>{reply_caching ? 48 : 16}
+        );
+    }
+}
+
+TEST(RuntimeTest, ReplyCachingNeedsPrefixCaching) {
+    EXPECT_THROW(make_runtime(64, 4096, 8, false, true), std::invalid_argument);
 }
 
 }

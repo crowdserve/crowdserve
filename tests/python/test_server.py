@@ -477,10 +477,17 @@ def test_flags():
     assert (config.gpu_memory_fraction, config.max_model_len) == (0.4, 64)
     assert (config.max_num_seqs, config.max_num_batched_tokens) == (3, 128)
     assert not config.enable_prefix_caching
+    assert not config.enable_reply_caching
+    assert parse_args(["--model", "p", "--reply-caching"])[0].enable_reply_caching
 
 
 @pytest.mark.parametrize(
-    "argv", [[], ["--model", "p", "--device", "cpu"], ["--model", "p", "--reply-caching"]]
+    "argv",
+    [
+        [],
+        ["--model", "p", "--device", "cpu"],
+        ["--model", "p", "--no-prefix-caching", "--reply-caching"],
+    ],
 )
 def test_bad_flags(argv):
     with pytest.raises(SystemExit) as error:

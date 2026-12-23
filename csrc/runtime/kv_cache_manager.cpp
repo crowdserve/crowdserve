@@ -13,13 +13,15 @@ KVCacheManager::KVCacheManager(
     BlockAllocator& allocator,
     PrefixCache& prefix_cache,
     CacheEvictor& evictor,
-    std::size_t block_size
+    std::size_t block_size,
+    bool enable_reply_caching
 )
     : pool_(pool),
       allocator_(allocator),
       prefix_cache_(prefix_cache),
       evictor_(evictor),
-      block_size_(block_size) {
+      block_size_(block_size),
+      enable_reply_caching_(enable_reply_caching) {
     if (block_size_ != kRequiredBlockSize) {
         throw std::invalid_argument(
             "KVCacheManager requires a block size of 16"
@@ -63,10 +65,10 @@ bool KVCacheManager::allocate_for_prefill(
         throw std::runtime_error("Request already exists");
     }
 
-    const std::size_t registrable_tokens =
+    const std::size_t prompt_tokens =
         num_prompt_tokens.value_or(token_ids.size());
 
-    if (registrable_tokens > token_ids.size()) {
+    if (prompt_tokens > token_ids.size()) {
         throw std::invalid_argument(
             "num_prompt_tokens exceeds the number of tokens"
         );
@@ -155,10 +157,8 @@ bool KVCacheManager::allocate_for_prefill(
         cached_block_ids.end()
     );
 
-    state.prompt_token_ids.assign(
-        token_ids.begin(),
-        token_ids.begin() + static_cast<std::ptrdiff_t>(registrable_tokens)
-    );
+    state.token_ids = token_ids;
+    state.num_prompt_tokens = prompt_tokens;
 
     state.num_cached_tokens =
         cached_block_ids.size() * block_size_;
@@ -232,13 +232,13 @@ void KVCacheManager::register_completed_blocks(
         return;
     }
 
-    const std::size_t eligible_tokens =
-        std::min(computed_tokens, request.prompt_token_ids.size());
+    const std::size_t registrable_tokens =
+        enable_reply_caching_ ? request.token_ids.size() : request.num_prompt_tokens;
 
-    const std::size_t complete_prompt_blocks =
-        eligible_tokens / block_size_;
+    const std::size_t complete_blocks =
+        std::min(computed_tokens, registrable_tokens) / block_size_;
 
-    for (std::size_t i = 0; i < complete_prompt_blocks; ++i) {
+    for (std::size_t i = 0; i < complete_blocks; ++i) {
         const BlockId block_id = request.block_table[i];
 
         if (prefix_cache_.is_registered(block_id)) {
@@ -252,7 +252,7 @@ void KVCacheManager::register_completed_blocks(
             i == 0 ? 0 : pool_.generation(parent_id);
 
         const auto first =
-            request.prompt_token_ids.begin() +
+            request.token_ids.begin() +
             static_cast<std::ptrdiff_t>(i * block_size_);
 
         const std::vector<std::int32_t> block_tokens(
@@ -274,6 +274,27 @@ void KVCacheManager::register_completed_blocks(
     }
 
     request.computed_tokens = computed_tokens;
+}
+
+void KVCacheManager::append_token(
+    std::uint64_t request_id,
+    std::int32_t token_id
+) {
+    const auto request_it = requests_.find(request_id);
+
+    if (request_it == requests_.end()) {
+        throw std::runtime_error("Unknown request ID");
+    }
+
+    RequestState& request = request_it->second;
+
+    if (request.token_ids.size() != request.computed_tokens) {
+        throw std::runtime_error(
+            "A token can only follow tokens that all have K/V"
+        );
+    }
+
+    request.token_ids.push_back(token_id);
 }
 
 bool KVCacheManager::append_slot(std::uint64_t request_id) {

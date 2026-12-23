@@ -21,7 +21,12 @@ STATS_KEYS = {
 
 
 def make_runtime(
-    num_blocks=64, max_model_len=4096, max_num_seqs=8, caching=True, token_budget=None
+    num_blocks=64,
+    max_model_len=4096,
+    max_num_seqs=8,
+    caching=True,
+    token_budget=None,
+    reply_caching=False,
 ) -> Runtime:
     return Runtime(
         num_blocks=num_blocks,
@@ -31,7 +36,7 @@ def make_runtime(
         max_num_seqs=max_num_seqs,
         namespace_hash=NAMESPACE_HASH,
         enable_prefix_caching=caching,
-        enable_reply_caching=False,
+        enable_reply_caching=reply_caching,
     )
 
 
@@ -260,6 +265,54 @@ def test_two_victims_resume_in_admission_order_and_nothing_is_admitted():
     assert runtime.schedule().request_ids.tolist() == [2, 3]
 
 
+@pytest.mark.parametrize("reply_caching", [False, True])
+def test_second_turn_reuses_the_reply(reply_caching):
+    runtime = make_runtime(reply_caching=reply_caching)
+    prompt = tokens(20)
+    reply = tokens(29, 5000)
+    runtime.add_request(1, prompt, 29)
+    for token in reply:
+        runtime.schedule()
+        runtime.update([token], [1] if token == reply[-1] else [])
+
+    runtime.add_request(2, prompt + reply + tokens(3, 9000), 1)
+    assert runtime.schedule().num_cached_tokens.tolist() == [48 if reply_caching else 16]
+
+
+def test_last_sampled_token_never_completes_a_block():
+    runtime = make_runtime(reply_caching=True)
+    runtime.add_request(1, tokens(20), 12)
+    for step in range(12):
+        runtime.schedule()
+        runtime.update([5000 + step], [1] if step == 11 else [])
+
+    runtime.add_request(2, tokens(20) + tokens(12, 5000) + [1], 1)
+    assert runtime.schedule().num_cached_tokens.tolist() == [16]
+
+
+def test_resumed_request_reuses_its_own_reply():
+    runtime = make_runtime(num_blocks=6, reply_caching=True)
+    runtime.add_request(1, tokens(16), 60)
+    runtime.add_request(2, tokens(16, 2000), 60)
+    for step in range(33):
+        assert advance(runtime, 100 + step).request_ids.tolist() == [1, 2]
+
+    assert advance(runtime, 200).request_ids.tolist() == [1]
+    assert runtime.stats()["num_preemptions"] == 1
+    runtime.schedule()
+    runtime.update([201], [1])
+
+    resumed = runtime.schedule()
+    assert resumed.request_ids.tolist() == [2]
+    assert resumed.num_cached_tokens.tolist() == [32]
+    assert resumed.positions.tolist() == list(range(32, 49))
+
+
+def test_reply_caching_needs_prefix_caching():
+    with pytest.raises(ValueError):
+        make_runtime(caching=False, reply_caching=True)
+
+
 def test_abort_of_a_preempted_request():
     runtime = make_runtime(num_blocks=3)
     runtime.add_request(1, tokens(17), 10)
@@ -463,7 +516,7 @@ def test_stats_has_the_spec_section_10_keys():
     assert stats["num_preemptions"] == 0
 
 
-def run_random_workload(seed: int) -> int:
+def run_random_workload(seed: int, reply_caching: bool) -> dict:
     rng = random.Random(seed)
     num_blocks, max_model_len, max_num_seqs, token_budget = 12, 128, 5, 128
     runtime = make_runtime(
@@ -471,8 +524,10 @@ def run_random_workload(seed: int) -> int:
         max_model_len=max_model_len,
         max_num_seqs=max_num_seqs,
         token_budget=token_budget,
+        reply_caching=reply_caching,
     )
     prefixes = [tokens(32, 1000), tokens(16, 2000), []]
+    histories: list[list[int]] = [[]]
     live: dict[int, list] = {}
     next_id = 0
 
@@ -503,13 +558,15 @@ def run_random_workload(seed: int) -> int:
                 finished.append(request_id)
         runtime.update(sampled, finished)
         for request_id in finished:
-            del live[request_id]
+            histories.append(live.pop(request_id)[0])
         return True
 
     for _ in range(200):
         roll = rng.random()
         if roll < 0.3:
             prompt = rng.choice(prefixes) + tokens(rng.randint(1, 40), rng.randint(3000, 9000))
+            if rng.random() < 0.4:
+                prompt = (rng.choice(histories[-4:]) + prompt[-5:])[:78]
             max_new = rng.randint(1, 50)
             runtime.add_request(next_id, prompt, max_new)
             live[next_id] = [list(prompt), max_new]
@@ -532,9 +589,10 @@ def run_random_workload(seed: int) -> int:
     assert stats["active_blocks"] == 0
     assert stats["num_waiting"] == 0
     assert stats["num_running"] == 0
-    return stats["num_preemptions"]
+    return stats
 
 
 def test_random_workload_with_preemption():
     for seed in range(10):
-        assert run_random_workload(seed) > 0
+        for reply_caching in (False, True):
+            assert run_random_workload(seed, reply_caching)["num_preemptions"] > 0

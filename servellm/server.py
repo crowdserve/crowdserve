@@ -481,8 +481,6 @@ def parse_args(argv: list[str] | None = None) -> tuple[EngineConfig, str, int]:
     parser.add_argument("--reply-caching", action="store_true")
     args = parser.parse_args(argv)
 
-    if args.reply_caching:
-        parser.error("--reply-caching is not available until M13")
     try:
         config = EngineConfig(
             model_path=args.model,
@@ -493,6 +491,7 @@ def parse_args(argv: list[str] | None = None) -> tuple[EngineConfig, str, int]:
             max_num_seqs=args.max_num_seqs,
             max_num_batched_tokens=args.max_num_batched_tokens,
             enable_prefix_caching=not args.no_prefix_caching,
+            enable_reply_caching=args.reply_caching,
         )
     except ValueError as exc:
         parser.error(str(exc))

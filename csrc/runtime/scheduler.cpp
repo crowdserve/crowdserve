@@ -317,6 +317,7 @@ void Scheduler::update(
         manager_.register_completed_blocks(request.id, computed);
         request.computed_tokens = computed;
         request.output_token_ids.push_back(sampled_token_ids[i]);
+        manager_.append_token(request.id, sampled_token_ids[i]);
     }
 
     for (const std::uint64_t request_id : finished_request_ids) {
