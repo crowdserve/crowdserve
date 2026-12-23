@@ -102,12 +102,8 @@ class Attention(nn.Module):
     ) -> torch.Tensor:
 
         if attn_metadata is not None:
-            from servellm.kernels.reference import paged_attention, write_kv
-
-            try:
-                from servellm.kernels.paged_attention import triton_paged_attention_decode
-            except ImportError:
-                triton_paged_attention_decode = None
+            from servellm.kernels.paged_attention import step_attention
+            from servellm.kernels.reference import write_kv
 
             q = self.q_proj(x).view(-1, self.num_heads, self.head_dim)
             k = self.k_proj(x).view(-1, self.num_kv_heads, self.head_dim)
@@ -130,28 +126,13 @@ class Attention(nn.Module):
                 attn_metadata.slot_mapping,
             )
 
-            query_lens = attn_metadata.query_start_loc[1:] - attn_metadata.query_start_loc[:-1]
-
-            if (
-                q.is_cuda
-                and triton_paged_attention_decode is not None
-                and torch.all(query_lens == 1).item()
-            ):
-                attn_output = triton_paged_attention_decode(
-                    q,
-                    key_cache,
-                    value_cache,
-                    attn_metadata,
-                    scale=self.head_dim**-0.5,
-                )
-            else:
-                attn_output = paged_attention(
-                    q,
-                    key_cache,
-                    value_cache,
-                    attn_metadata,
-                    scale=self.head_dim**-0.5,
-                )
+            attn_output = step_attention(
+                q,
+                key_cache,
+                value_cache,
+                attn_metadata,
+                scale=self.head_dim**-0.5,
+            )
 
             attn_output = attn_output.reshape(-1, self.num_heads * self.head_dim)
             return self.o_proj(attn_output)

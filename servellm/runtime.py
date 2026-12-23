@@ -50,6 +50,7 @@ class AttentionMetadata:
     block_tables: torch.Tensor
     slot_mapping: torch.Tensor
     block_size: int
+    num_decode_requests: int = 0
 
 
 def build_batch(
@@ -204,12 +205,16 @@ def to_model_inputs(
 
     positions = torch.from_numpy(scheduler_output.positions).to(device=device, dtype=torch.int64)
 
+    not_decode = np.diff(scheduler_output.query_start_loc) != 1
+    num_decode_requests = int(not_decode.argmax()) if not_decode.any() else len(not_decode)
+
     metadata = AttentionMetadata(
         query_start_loc=torch.from_numpy(scheduler_output.query_start_loc).to(device),
         context_lens=torch.from_numpy(scheduler_output.context_lens).to(device),
         block_tables=torch.from_numpy(scheduler_output.block_tables).to(device),
         slot_mapping=torch.from_numpy(scheduler_output.slot_mapping).to(device),
         block_size=block_size,
+        num_decode_requests=num_decode_requests,
     )
 
     return input_ids, positions, metadata

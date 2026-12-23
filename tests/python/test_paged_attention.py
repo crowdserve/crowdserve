@@ -1,261 +1,143 @@
+import random
+from dataclasses import fields, replace
+
 import pytest
 import torch
+from test_engine import concurrent_prompts, make_engine
+from test_generation import IdTokenizer
+from test_step_attention import make_step
 
-from servellm.kernels.paged_attention import triton_paged_attention_decode
+import servellm.engine as engine_module
+import servellm.kernels.paged_attention as kernels
+from servellm.config import EngineConfig
+from servellm.engine import LLMEngine, generate
+from servellm.generation import generate as m2_generate
 from servellm.kernels.reference import paged_attention
-from servellm.runtime import AttentionMetadata
+from servellm.sampling import SamplingParams
 
-pytestmark = [
-    pytest.mark.gpu,
-    pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required"),
-]
+pytestmark = pytest.mark.gpu
 
 
-def make_test_case(
-    context_lens,
-    num_heads=8,
-    num_kv_heads=2,
-    head_dim=64,
-    block_size=16,
-    scale=None,
-    seed=0,
-):
-    torch.manual_seed(seed)
-
-    device = torch.device("cuda")
-    batch_size = len(context_lens)
-
-    if scale is None:
-        scale = head_dim**-0.5
-
-    required_blocks = [(length + block_size - 1) // block_size for length in context_lens]
-
-    total_blocks = sum(required_blocks)
-    num_blocks = total_blocks + 1
-    max_blocks = max(required_blocks)
-
-    q = torch.randn(
-        batch_size,
-        num_heads,
-        head_dim,
-        device=device,
-        dtype=torch.float32,
-    )
-
-    key_cache = torch.randn(
-        num_blocks,
-        block_size,
-        num_kv_heads,
-        head_dim,
-        device=device,
-        dtype=torch.float32,
-    )
-
-    value_cache = torch.randn_like(key_cache)
-
-    # Block zero is a sentinel. It must never be accessed.
-    key_cache[0] = float("nan")
-    value_cache[0] = float("nan")
-
-    block_tables = torch.full(
-        (batch_size, max_blocks + 2),
-        -1,
-        dtype=torch.long,
-        device=device,
-    )
-
-    physical_blocks = (
-        torch.randperm(
-            total_blocks,
-            device=device,
-        )
-        + 1
-    )
-
-    offset = 0
-
-    for request_idx, num_needed in enumerate(required_blocks):
-        request_blocks = physical_blocks[offset : offset + num_needed]
-
-        block_tables[request_idx, :num_needed] = request_blocks
-
-        offset += num_needed
-
-    context_lens_tensor = torch.tensor(
-        context_lens,
-        dtype=torch.long,
-        device=device,
-    )
-
-    query_start_loc = torch.arange(
-        batch_size + 1,
-        dtype=torch.long,
-        device=device,
-    )
-
-    slot_mapping = torch.full(
-        (batch_size,),
-        -1,
-        dtype=torch.long,
-        device=device,
-    )
-
-    metadata = AttentionMetadata(
-        query_start_loc=query_start_loc,
-        context_lens=context_lens_tensor,
-        block_tables=block_tables,
-        slot_mapping=slot_mapping,
-        block_size=block_size,
-    )
-
-    return q, key_cache, value_cache, metadata, scale
+def to_cuda(step):
+    q, key_cache, value_cache, metadata = step
+    moved = {
+        field.name: getattr(metadata, field.name).cuda()
+        for field in fields(metadata)
+        if isinstance(getattr(metadata, field.name), torch.Tensor)
+    }
+    return q.cuda(), key_cache.cuda(), value_cache.cuda(), replace(metadata, **moved)
 
 
-@pytest.mark.parametrize(
-    "context_lens",
-    [
-        [1, 15, 16, 17],
-        [31, 32, 33, 65],
-    ],
-)
-@pytest.mark.parametrize("num_kv_heads", [8, 4, 2, 1])
-def test_triton_matches_reference(context_lens, num_kv_heads):
-    q, key_cache, value_cache, metadata, scale = make_test_case(
-        context_lens=context_lens,
-        num_heads=8,
-        num_kv_heads=num_kv_heads,
-        seed=42,
-    )
+def check_kernel(context_lens, seed, heads, head_dim, dtype, scale=None):
+    scale = head_dim**-0.5 if scale is None else scale
+    step = make_step([1] * len(context_lens), context_lens, seed, heads, head_dim, dtype)
+    q, key_cache, value_cache, metadata = to_cuda(step)
 
-    expected = paged_attention(
-        q,
-        key_cache,
-        value_cache,
-        metadata,
-        scale,
-    )
+    actual = kernels.triton_paged_attention_decode(q, key_cache, value_cache, metadata, scale)
+    expected = paged_attention(q.float(), key_cache.float(), value_cache.float(), metadata, scale)
 
-    actual = triton_paged_attention_decode(
-        q,
-        key_cache,
-        value_cache,
-        metadata,
-        scale,
-    )
-
-    torch.testing.assert_close(
-        actual,
-        expected,
-        atol=2e-4,
-        rtol=2e-4,
-    )
-
-
-def test_triton_supports_custom_attention_scale():
-    q, key_cache, value_cache, metadata, scale = make_test_case(
-        context_lens=[17, 33, 65],
-        scale=0.17,
-        seed=123,
-    )
-
-    expected = paged_attention(
-        q,
-        key_cache,
-        value_cache,
-        metadata,
-        scale,
-    )
-
-    actual = triton_paged_attention_decode(
-        q,
-        key_cache,
-        value_cache,
-        metadata,
-        scale,
-    )
-
-    torch.testing.assert_close(
-        actual,
-        expected,
-        atol=2e-4,
-        rtol=2e-4,
-    )
-
-
-@pytest.mark.parametrize("seed", range(10))
-def test_triton_randomized_context_lengths(seed):
-    generator = torch.Generator().manual_seed(seed)
-
-    batch_size = 8
-
-    context_lens = torch.randint(
-        1,
-        130,
-        (batch_size,),
-        generator=generator,
-    ).tolist()
-
-    q, key_cache, value_cache, metadata, scale = make_test_case(
-        context_lens=context_lens,
-        num_heads=8,
-        num_kv_heads=2,
-        seed=seed,
-    )
-
-    expected = paged_attention(
-        q,
-        key_cache,
-        value_cache,
-        metadata,
-        scale,
-    )
-
-    actual = triton_paged_attention_decode(
-        q,
-        key_cache,
-        value_cache,
-        metadata,
-        scale,
-    )
-
-    torch.testing.assert_close(
-        actual,
-        expected,
-        atol=2e-4,
-        rtol=2e-4,
-    )
-
-
-def test_triton_never_reads_padded_blocks():
-    q, key_cache, value_cache, metadata, scale = make_test_case(
-        context_lens=[1, 17, 33],
-        seed=456,
-    )
-
-    # All padded entries are -1. Block zero contains NaNs.
-    # Reading the sentinel block would therefore contaminate the output.
-
-    actual = triton_paged_attention_decode(
-        q,
-        key_cache,
-        value_cache,
-        metadata,
-        scale,
-    )
-
+    assert actual.dtype == dtype
     assert torch.isfinite(actual).all()
+    atol = 2e-4 if dtype == torch.float32 else 1e-2
+    torch.testing.assert_close(actual.float(), expected, rtol=0, atol=atol)
 
-    expected = paged_attention(
-        q,
-        key_cache,
-        value_cache,
-        metadata,
-        scale,
-    )
 
-    torch.testing.assert_close(
-        actual,
-        expected,
-        atol=2e-4,
-        rtol=2e-4,
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+@pytest.mark.parametrize("heads", [(8, 8), (8, 4), (8, 2), (8, 1), (14, 2)])
+@pytest.mark.parametrize("context_lens", [[1, 15, 16, 17], [31, 32, 33, 63, 64, 65]])
+def test_kernel_matches_reference(context_lens, heads, dtype):
+    check_kernel(context_lens, 42, heads, 64, dtype)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+@pytest.mark.parametrize("seed", range(10))
+def test_kernel_matches_reference_on_random_batches(seed, dtype):
+    rng = random.Random(seed)
+    context_lens = [rng.randint(1, 1000) for _ in range(rng.randint(1, 48))]
+    heads, head_dim = rng.choice([((14, 2), 64), ((4, 2), 16), ((6, 3), 24)])
+    check_kernel(context_lens, seed, heads, head_dim, dtype)
+
+
+def test_kernel_supports_another_scale():
+    check_kernel([17, 33, 65], 123, (8, 2), 64, torch.float32, scale=0.17)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_mixed_step_matches_reference(dtype):
+    q, key_cache, value_cache, metadata = to_cuda(
+        make_step([1, 1, 1, 9, 30], [40, 17, 1, 25, 30], 5, (14, 2), 64, dtype)
     )
+    actual = kernels.step_attention(q, key_cache, value_cache, metadata, 0.125)
+    expected = paged_attention(q.float(), key_cache.float(), value_cache.float(), metadata, 0.125)
+    atol = 2e-4 if dtype == torch.float32 else 2e-2
+    torch.testing.assert_close(actual.float(), expected, rtol=0, atol=atol)
+
+
+@pytest.fixture
+def kernel_calls(monkeypatch):
+    calls = []
+    original = kernels.triton_paged_attention_decode
+
+    def recording(q, *args):
+        calls.append(len(q))
+        return original(q, *args)
+
+    monkeypatch.setattr(kernels, "triton_paged_attention_decode", recording)
+    return calls
+
+
+@pytest.mark.parametrize("with_triton", [True, False])
+def test_engine_on_cuda_matches_m2(tiny_checkpoint, monkeypatch, kernel_calls, with_triton):
+    if not with_triton:
+        monkeypatch.setattr(kernels, "triton", None)
+    params = SamplingParams(temperature=0, max_tokens=32)
+    prompts = concurrent_prompts(12)
+    cpu_model = make_engine(tiny_checkpoint).model
+    expected = [m2_generate(cpu_model, IdTokenizer(), prompt, params) for prompt in prompts]
+
+    config = EngineConfig(
+        model_path=str(tiny_checkpoint),
+        device="cuda",
+        dtype="float32",
+        gpu_memory_fraction=0.5,
+        max_num_seqs=5,
+    )
+    engine = LLMEngine(config, tokenizer=IdTokenizer())
+
+    assert generate(engine, prompts, params) == expected
+    assert bool(kernel_calls) == with_triton
+
+
+@pytest.mark.hf_weights
+def test_real_model_kernel_matches_reference_in_bf16(weights_dir, monkeypatch, kernel_calls):
+    prompts = ["The capital of France is", "Three prime numbers are", "Water boils at"]
+    params = SamplingParams(temperature=0, max_tokens=100)
+    config = EngineConfig(model_path=str(weights_dir), device="cuda", gpu_memory_fraction=0.5)
+    engine = LLMEngine(config)
+    original_sample = engine_module.sample
+
+    def run(prompt):
+        captured = []
+
+        def sample(logits, sampling_params, generator):
+            captured.append(logits.float().squeeze(0).cpu())
+            return original_sample(logits, sampling_params, generator)
+
+        monkeypatch.setattr(engine_module, "sample", sample)
+        generate(engine, [prompt], params)
+        return captured
+
+    with_kernel = [run(prompt) for prompt in prompts]
+    assert kernel_calls
+    monkeypatch.setattr(kernels, "triton", None)
+    with_reference = [run(prompt) for prompt in prompts]
+
+    for kernel_steps, reference_steps in zip(with_kernel, with_reference, strict=True):
+        for kernel_logits, reference_logits in zip(kernel_steps, reference_steps, strict=False):
+            assert (kernel_logits - reference_logits).abs().max() <= 0.1
+            if kernel_logits.argmax() != reference_logits.argmax():
+                top = reference_logits.topk(2).values
+                assert top[0] - top[1] < 0.1
+                break
+        else:
+            assert len(kernel_steps) == len(reference_steps)

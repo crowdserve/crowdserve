@@ -7,6 +7,7 @@ leave at every step, and preempted requests resume by recompute (M8, D-039).
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -16,12 +17,15 @@ import torch
 
 from servellm import _runtime
 from servellm.config import EngineConfig
+from servellm.kernels.paged_attention import triton_available
 from servellm.model.loader import load_model
 from servellm.runtime import BLOCK_SIZE, allocate_kv_cache, compute_num_blocks, to_model_inputs
 from servellm.sampling import SamplingParams, sample
 
 if TYPE_CHECKING:
     from servellm.model.llama import LlamaModel
+
+logger = logging.getLogger(__name__)
 
 
 class TokenizerLike(Protocol):
@@ -80,6 +84,8 @@ class LLMEngine:
 
         parameter = next(self.model.parameters())
         self.device = parameter.device
+        if self.device.type == "cuda" and not triton_available():
+            logger.warning("Triton is not installed: decoding uses the slower reference attention")
         self.num_blocks = compute_num_blocks(self.model, config)
         self.kv_cache = allocate_kv_cache(
             _kv_layout(self.model), self.num_blocks, BLOCK_SIZE, self.device, parameter.dtype

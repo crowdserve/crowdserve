@@ -1,6 +1,13 @@
-"""Triton paged-attention kernel for single-token decode."""
+"""Triton paged-attention kernel for single-token decode, and the choice of kernel per row."""
+
+from __future__ import annotations
+
+from dataclasses import replace
 
 import torch
+
+from servellm.kernels.reference import paged_attention
+from servellm.runtime import AttentionMetadata
 
 try:
     import triton
@@ -128,114 +135,102 @@ if triton is not None:
         )
 
 
+def triton_available() -> bool:
+    return triton is not None
+
+
+def step_attention(
+    q: torch.Tensor,
+    key_cache: torch.Tensor,
+    value_cache: torch.Tensor,
+    metadata: AttentionMetadata,
+    scale: float,
+) -> torch.Tensor:
+    """Attention for one step: the kernel for the leading decode rows, the reference for the rest."""
+    n = metadata.num_decode_requests
+
+    if n == 0 or not _can_use_kernel(q):
+        return paged_attention(q, key_cache, value_cache, metadata, scale)
+
+    decode = replace(
+        metadata,
+        query_start_loc=metadata.query_start_loc[: n + 1],
+        context_lens=metadata.context_lens[:n],
+        block_tables=metadata.block_tables[:n],
+        slot_mapping=metadata.slot_mapping[:n],
+    )
+    output = triton_paged_attention_decode(q[:n], key_cache, value_cache, decode, scale)
+
+    if n == metadata.context_lens.numel():
+        return output
+
+    prefill = replace(
+        metadata,
+        query_start_loc=metadata.query_start_loc[n:] - n,
+        context_lens=metadata.context_lens[n:],
+        block_tables=metadata.block_tables[n:],
+        slot_mapping=metadata.slot_mapping[n:],
+        num_decode_requests=0,
+    )
+    return torch.cat([output, paged_attention(q[n:], key_cache, value_cache, prefill, scale)])
+
+
+def _can_use_kernel(q: torch.Tensor) -> bool:
+    return q.is_cuda and triton_available()
+
+
 def triton_paged_attention_decode(
     q: torch.Tensor,
     key_cache: torch.Tensor,
     value_cache: torch.Tensor,
-    metadata,
+    metadata: AttentionMetadata,
     scale: float,
 ) -> torch.Tensor:
-    """Compute paged attention for batches containing only decode requests."""
+    """Paged attention for one query token per request.
 
-    if triton is None:
-        raise RuntimeError(
-            "Triton is required for paged-attention decode. "
-            "Install it in a CUDA-compatible environment."
-        )
+    Checks shapes and devices only. The values in the metadata come from the scheduler, and
+    checking them here would make the CPU wait for the GPU in every layer (D-044).
+    """
+    if not triton_available():
+        raise RuntimeError("Triton is not installed")
 
-    if not q.is_cuda:
-        raise ValueError("Triton paged attention requires CUDA tensors.")
+    tensors = (
+        q,
+        key_cache,
+        value_cache,
+        metadata.query_start_loc,
+        metadata.context_lens,
+        metadata.block_tables,
+    )
+    if not q.is_cuda or any(tensor.device != q.device for tensor in tensors):
+        raise ValueError("All tensors must be on the same CUDA device")
 
-    if not (
-        key_cache.is_cuda
-        and value_cache.is_cuda
-        and metadata.query_start_loc.is_cuda
-        and metadata.context_lens.is_cuda
-        and metadata.block_tables.is_cuda
-    ):
-        raise ValueError("All attention tensors and metadata must be on CUDA.")
+    return _launch_decode(q, key_cache, value_cache, metadata, scale)
 
-    if q.ndim != 3 or key_cache.ndim != 4 or value_cache.ndim != 4:
-        raise ValueError("Invalid query or KV-cache dimensions.")
 
-    if key_cache.shape != value_cache.shape:
-        raise ValueError("Key and value caches must have identical shapes.")
-
+def _launch_decode(
+    q: torch.Tensor,
+    key_cache: torch.Tensor,
+    value_cache: torch.Tensor,
+    metadata: AttentionMetadata,
+    scale: float,
+) -> torch.Tensor:
     num_tokens, num_heads, head_dim = q.shape
-    num_blocks, block_size, num_kv_heads, cache_head_dim = key_cache.shape
+    _, block_size, num_kv_heads, cache_head_dim = key_cache.shape
     num_requests = metadata.context_lens.numel()
 
-    if head_dim != cache_head_dim:
-        raise ValueError("Query and KV-cache head dimensions must match.")
-
+    if key_cache.shape != value_cache.shape or head_dim != cache_head_dim:
+        raise ValueError("Query, key cache and value cache shapes do not match")
     if num_heads % num_kv_heads != 0:
-        raise ValueError("Query heads must be divisible by KV heads.")
-
+        raise ValueError("Query heads must be divisible by KV heads")
     if metadata.block_size != block_size:
-        raise ValueError("Metadata block size does not match KV-cache block size.")
-
-    if metadata.query_start_loc.numel() != num_requests + 1:
-        raise ValueError("Invalid query_start_loc dimensions.")
-
-    if metadata.query_start_loc.device != q.device:
-        raise ValueError("Attention metadata must be on the query device.")
-
-    if metadata.context_lens.device != q.device:
-        raise ValueError("Attention metadata must be on the query device.")
-
-    if metadata.block_tables.device != q.device:
-        raise ValueError("Attention metadata must be on the query device.")
-
-    if not torch.all(metadata.query_start_loc[1:] - metadata.query_start_loc[:-1] == 1).item():
-        raise ValueError("Triton decode attention only supports one query token per request.")
-
-    if num_requests == 0:
-        return torch.empty_like(q)
-
-    if num_tokens != num_requests:
-        raise ValueError("Decode batches must contain one token per request.")
-
-    if torch.any(metadata.context_lens <= 0).item():
-        raise ValueError("Context lengths must be positive.")
+        raise ValueError("Metadata block size does not match the KV cache")
+    if num_tokens != num_requests or metadata.query_start_loc.numel() != num_requests + 1:
+        raise ValueError("Decode needs exactly one query token per request")
 
     output = torch.empty_like(q)
 
-    block_n = 64
-    block_d = triton.next_power_of_2(head_dim)
-
-    grid = (num_requests, num_heads)
-    if key_cache.device != q.device or value_cache.device != q.device:
-        raise ValueError("Query and KV caches must be on the same device.")
-
-    if metadata.block_tables.ndim != 2:
-        raise ValueError("block_tables must be a 2D tensor.")
-
-    if metadata.query_start_loc[0].item() != 0:
-        raise ValueError("The first query boundary must be zero.")
-
-    if metadata.query_start_loc[-1].item() != num_tokens:
-        raise ValueError("The last query boundary must equal the token count.")
-
-    required_blocks = (metadata.context_lens + block_size - 1) // block_size
-
-    if required_blocks.max().item() > metadata.block_tables.shape[1]:
-        raise ValueError("Block table does not contain enough entries.")
-
-    table_positions = torch.arange(
-        metadata.block_tables.shape[1],
-        device=q.device,
-    )
-
-    valid_entries = table_positions.unsqueeze(0) < required_blocks.unsqueeze(1)
-
-    invalid_blocks = valid_entries & (
-        (metadata.block_tables < 0) | (metadata.block_tables >= num_blocks)
-    )
-
-    if torch.any(invalid_blocks).item():
-        raise ValueError("A required physical block ID is invalid.")
-
-    _paged_attention_decode_kernel[grid](
+    _paged_attention_decode_kernel[(num_requests, num_heads)](
         q,
         key_cache,
         value_cache,
@@ -259,8 +254,8 @@ def triton_paged_attention_decode(
         scale,
         num_heads // num_kv_heads,
         block_size,
-        block_n,
-        block_d,
+        64,
+        triton.next_power_of_2(head_dim),
         num_warps=4,
     )
 
