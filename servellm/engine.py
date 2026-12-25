@@ -49,6 +49,7 @@ class RequestOutput:
     finish_reason: str | None
     prompt_tokens: int
     completion_tokens: int
+    cached_tokens: int
 
 
 @dataclass
@@ -60,6 +61,7 @@ class _RequestState:
     output_token_ids: list[int] = field(default_factory=list)
     text: str = ""
     emitted_text: str = ""
+    cached_tokens: int | None = None
 
 
 class LLMEngine:
@@ -151,6 +153,8 @@ class LLMEngine:
 
         for row, request_id in enumerate(request_ids):
             state = self._requests[request_id]
+            if state.cached_tokens is None:
+                state.cached_tokens = int(scheduled.num_cached_tokens[row])
             token_id = sample(logits[row : row + 1], state.params, state.generator)
             sampled.append(token_id)
 
@@ -174,6 +178,7 @@ class LLMEngine:
                     finish_reason=finish_reason,
                     prompt_tokens=len(state.prompt_token_ids),
                     completion_tokens=len(state.output_token_ids),
+                    cached_tokens=state.cached_tokens,
                 )
             )
 

@@ -15,6 +15,7 @@ dependencies = [
     "transformers",
     "fastapi",
     "uvicorn",
+    "httpx",
 ]
 
 [project.optional-dependencies]

@@ -146,6 +146,7 @@ def test_completion(server, expected):
         "prompt_tokens": 5,
         "completion_tokens": 12,
         "total_tokens": 17,
+        "prompt_tokens_details": {"cached_tokens": 0},
     }
 
 
@@ -199,6 +200,17 @@ def test_streamed_chat_with_usage(server, expected):
     assert chunks[-1].choices == []
     assert chunks[-1].usage.total_tokens == 17
     assert all(chunk.usage is None for chunk in chunks[:-1])
+
+
+def test_cached_tokens_are_reported(server):
+    prompt = " ".join(map(str, range(5000, 5040)))
+    options = {"model": "m", "max_tokens": 2, "temperature": 0}
+    first = server.client.completions.create(prompt=prompt, **options)
+    *_, last = server.client.completions.create(
+        prompt=prompt, stream=True, stream_options={"include_usage": True}, **options
+    )
+    assert first.usage.prompt_tokens_details.cached_tokens == 0
+    assert last.usage.prompt_tokens_details.cached_tokens == 32
 
 
 def test_stream_format(server):
