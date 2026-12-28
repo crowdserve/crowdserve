@@ -6,6 +6,7 @@ import torch
 from test_engine import concurrent_prompts, make_engine
 from test_generation import IdTokenizer
 from test_step_attention import make_step
+from transformers import AutoModelForCausalLM
 
 import servellm.engine as engine_module
 import servellm.kernels.paged_attention as kernels
@@ -14,6 +15,7 @@ from servellm.engine import LLMEngine, generate
 from servellm.generation import generate as m2_generate
 from servellm.kernels.reference import paged_attention
 from servellm.sampling import SamplingParams
+from servellm.tokenizer import Tokenizer
 
 pytestmark = pytest.mark.gpu
 
@@ -108,36 +110,83 @@ def test_engine_on_cuda_matches_m2(tiny_checkpoint, monkeypatch, kernel_calls, w
     assert bool(kernel_calls) == with_triton
 
 
-@pytest.mark.hf_weights
-def test_real_model_kernel_matches_reference_in_bf16(weights_dir, monkeypatch, kernel_calls):
-    prompts = ["The capital of France is", "Three prime numbers are", "Water boils at"]
-    params = SamplingParams(temperature=0, max_tokens=100)
-    config = EngineConfig(model_path=str(weights_dir), device="cuda", gpu_memory_fraction=0.5)
-    engine = LLMEngine(config)
+def forced_logits(engine, monkeypatch, prompts, replies=None) -> tuple[list, list]:
+    steps, chosen = [], []
     original_sample = engine_module.sample
 
-    def run(prompt):
-        captured = []
+    def sample(logits, params, generator):
+        steps[-1].append(logits.float().squeeze(0).cpu())
+        token_id = original_sample(logits, params, generator)
+        if replies is not None:
+            token_id = replies[len(steps) - 1][len(steps[-1]) - 1]
+        chosen[-1].append(token_id)
+        return token_id
 
-        def sample(logits, sampling_params, generator):
-            captured.append(logits.float().squeeze(0).cpu())
-            return original_sample(logits, sampling_params, generator)
+    with monkeypatch.context() as patch:
+        patch.setattr(engine_module, "sample", sample)
+        for prompt in prompts:
+            steps.append([])
+            chosen.append([])
+            generate(engine, [prompt], SamplingParams(temperature=0, max_tokens=100))
+    return [torch.stack(logits) for logits in steps], chosen
 
-        monkeypatch.setattr(engine_module, "sample", sample)
-        generate(engine, [prompt], params)
-        return captured
 
-    with_kernel = [run(prompt) for prompt in prompts]
+def hugging_face_logits(path, device, prompts, replies) -> list[torch.Tensor]:
+    model = AutoModelForCausalLM.from_pretrained(str(path), dtype=torch.bfloat16).to(device).eval()
+    steps = []
+    with torch.no_grad():
+        for prompt, reply in zip(prompts, replies, strict=True):
+            output = model(torch.tensor([prompt], device=device), use_cache=True)
+            logits = [output.logits[0, -1].float().cpu()]
+            for token_id in reply[:-1]:
+                token = torch.tensor([[token_id]], device=device)
+                output = model(token, past_key_values=output.past_key_values, use_cache=True)
+                logits.append(output.logits[0, -1].float().cpu())
+            steps.append(torch.stack(logits))
+    return steps
+
+
+def error_by_step(logits, exact) -> torch.Tensor:
+    return torch.cat([(a - b).abs().amax(-1) for a, b in zip(logits, exact, strict=True)])
+
+
+@pytest.mark.hf_weights
+def test_real_model_kernel_is_as_exact_as_the_reference_in_bf16(
+    weights_dir, monkeypatch, kernel_calls
+):
+    prompts = ["The capital of France is", "Three prime numbers are", "Water boils at"]
+
+    def run(dtype, with_triton, replies=None):
+        config = EngineConfig(
+            model_path=str(weights_dir), device="cuda", dtype=dtype, num_blocks=64
+        )
+        with monkeypatch.context() as patch:
+            if not with_triton:
+                patch.setattr(kernels, "triton", None)
+            return forced_logits(LLMEngine(config), monkeypatch, prompts, replies)
+
+    exact, replies = run("float32", with_triton=False)
+    assert not kernel_calls
+    reference, _ = run("bfloat16", with_triton=False, replies=replies)
+    kernel, _ = run("bfloat16", with_triton=True, replies=replies)
     assert kernel_calls
-    monkeypatch.setattr(kernels, "triton", None)
-    with_reference = [run(prompt) for prompt in prompts]
 
-    for kernel_steps, reference_steps in zip(with_kernel, with_reference, strict=True):
-        for kernel_logits, reference_logits in zip(kernel_steps, reference_steps, strict=False):
-            assert (kernel_logits - reference_logits).abs().max() <= 0.1
-            if kernel_logits.argmax() != reference_logits.argmax():
-                top = reference_logits.topk(2).values
-                assert top[0] - top[1] < 0.1
-                break
-        else:
-            assert len(kernel_steps) == len(reference_steps)
+    encode = Tokenizer(str(weights_dir)).encode
+    hugging_face = hugging_face_logits(
+        weights_dir, "cuda", [encode(prompt) for prompt in prompts], replies
+    )
+
+    runs = {"kernel": kernel, "reference": reference, "Hugging Face": hugging_face}
+    errors = {name: error_by_step(logits, exact) for name, logits in runs.items()}
+    for name, error in errors.items():
+        print(
+            f"logit error in bf16, {name}: largest {error.max():.3f} at step {error.argmax()}, "
+            f"median {error.median():.3f}, {len(error)} steps"
+        )
+    kernel_error = errors["kernel"].max().item()
+    assert kernel_error <= 1.5 * errors["reference"].max().item()
+
+    for kernel_logits, exact_logits in zip(kernel, exact, strict=True):
+        top = exact_logits.topk(2, dim=-1)
+        clear = top.values[:, 0] - top.values[:, 1] > 2 * kernel_error
+        assert torch.equal(kernel_logits.argmax(-1)[clear], top.indices[clear, 0])

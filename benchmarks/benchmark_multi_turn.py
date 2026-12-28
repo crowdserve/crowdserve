@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import os
 import platform
 import queue
 import random
@@ -315,7 +316,9 @@ def command_output(*command: str) -> str | None:
 def environment(config: EngineConfig) -> dict:
     cuda = config.device == "cuda"
     return {
-        "commit": command_output("git", "rev-parse", "--short", "HEAD") or "unknown",
+        "commit": os.environ.get("SERVELLM_COMMIT")
+        or command_output("git", "rev-parse", "--short", "HEAD")
+        or "unknown",
         "date": str(datetime.now(UTC).date()),
         "device": config.device,
         "gpu": torch.cuda.get_device_name() if cuda else None,

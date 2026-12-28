@@ -1,3 +1,4 @@
+import gc
 import os
 from pathlib import Path
 
@@ -26,6 +27,14 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(skip_gpu)
         if "hf_weights" in item.keywords and not has_weights:
             item.add_marker(skip_weights)
+
+
+@pytest.fixture(autouse=True)
+def free_gpu_memory():
+    yield
+    if torch.cuda.is_available():
+        gc.collect()
+        torch.cuda.empty_cache()
 
 
 @pytest.fixture(scope="session")

@@ -27,8 +27,17 @@ class RotaryEmbedding(nn.Module):
     def __init__(self, head_dim: int, rope_theta: float = 1000000.0):
         super().__init__()
         self.head_dim = head_dim
-        inv_freq = 1.0 / (rope_theta ** (torch.arange(0, head_dim, 2).float() / head_dim))
-        self.register_buffer("inv_freq", inv_freq, persistent=False)
+        self.rope_theta = rope_theta
+        self.register_buffer("inv_freq", self._frequencies(None), persistent=False)
+
+    def _frequencies(self, device: torch.device | None) -> torch.Tensor:
+        exponents = torch.arange(0, self.head_dim, 2, dtype=torch.float32, device=device)
+        return 1.0 / (self.rope_theta ** (exponents / self.head_dim))
+
+    def _apply(self, fn, recurse: bool = True):
+        super()._apply(fn, recurse)
+        self.inv_freq = self._frequencies(self.inv_freq.device)
+        return self
 
     def forward(self, positions: torch.Tensor):
         positions = positions.to(device=self.inv_freq.device, dtype=torch.float32)
@@ -53,7 +62,7 @@ def apply_rotary_pos_emb(
 ):
     q_rotated = (q * cos) + (rotate_half(q) * sin)
     k_rotated = (k * cos) + (rotate_half(k) * sin)
-    return q_rotated, k_rotated
+    return q_rotated.to(q.dtype), k_rotated.to(k.dtype)
 
 
 def causal_mask(num_queries: int, num_keys: int, device: torch.device) -> torch.Tensor | None:
