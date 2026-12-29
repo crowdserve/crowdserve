@@ -5,16 +5,17 @@ import pytest
 import torch
 from test_engine import concurrent_prompts, make_engine
 from test_generation import IdTokenizer
+from test_sampling import replace_sampling
 from test_step_attention import make_step
 from transformers import AutoModelForCausalLM
 
-import servellm.engine as engine_module
 import servellm.kernels.paged_attention as kernels
 from servellm.config import EngineConfig
 from servellm.engine import LLMEngine, generate
 from servellm.generation import generate as m2_generate
 from servellm.kernels.reference import paged_attention
 from servellm.sampling import SamplingParams
+from servellm.sampling import sample as greedy_sample
 from servellm.tokenizer import Tokenizer
 
 pytestmark = pytest.mark.gpu
@@ -123,18 +124,17 @@ def test_engine_on_cuda_matches_m2(tiny_checkpoint, monkeypatch, kernel_calls, w
 
 def forced_logits(engine, monkeypatch, prompts, replies=None) -> tuple[list, list]:
     steps, chosen = [], []
-    original_sample = engine_module.sample
 
     def sample(logits, params, generator):
         steps[-1].append(logits.float().squeeze(0).cpu())
-        token_id = original_sample(logits, params, generator)
+        token_id = greedy_sample(logits, params, generator)
         if replies is not None:
             token_id = replies[len(steps) - 1][len(steps[-1]) - 1]
         chosen[-1].append(token_id)
         return token_id
 
     with monkeypatch.context() as patch:
-        patch.setattr(engine_module, "sample", sample)
+        replace_sampling(patch, sample)
         for prompt in prompts:
             steps.append([])
             chosen.append([])

@@ -20,7 +20,7 @@ from servellm.config import EngineConfig
 from servellm.kernels.paged_attention import triton_available
 from servellm.model.loader import load_model
 from servellm.runtime import BLOCK_SIZE, allocate_kv_cache, compute_num_blocks, to_model_inputs
-from servellm.sampling import SamplingParams, sample
+from servellm.sampling import SamplingParams, sample_batch
 
 if TYPE_CHECKING:
     from servellm.model.llama import LlamaModel
@@ -147,17 +147,18 @@ class LLMEngine:
                 input_ids, positions, kv_cache=self.kv_cache, attn_metadata=metadata
             )
 
-        sampled: list[int] = []
+        states = [self._requests[request_id] for request_id in request_ids]
+        sampled = sample_batch(
+            logits, [state.params for state in states], [state.generator for state in states]
+        )
         finished: list[int] = []
         outputs: list[RequestOutput] = []
 
-        for row, request_id in enumerate(request_ids):
-            state = self._requests[request_id]
+        for row, (request_id, state, token_id) in enumerate(
+            zip(request_ids, states, sampled, strict=True)
+        ):
             if state.cached_tokens is None:
                 state.cached_tokens = int(scheduled.num_cached_tokens[row])
-            token_id = sample(logits[row : row + 1], state.params, state.generator)
-            sampled.append(token_id)
-
             finish_reason = self._advance(state, token_id)
             hidden = self._is_stop_token(state, token_id)
             if finish_reason is not None:

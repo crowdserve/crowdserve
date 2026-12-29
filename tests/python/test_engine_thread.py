@@ -2,8 +2,8 @@ import threading
 
 import pytest
 from test_engine import make_engine
+from test_sampling import replace_sampling
 
-import servellm.engine as engine_module
 from servellm.engine import generate
 from servellm.engine_thread import EngineThread
 from servellm.sampling import SamplingParams
@@ -36,7 +36,7 @@ class Collector:
 
 @pytest.fixture
 def never_stop(monkeypatch):
-    monkeypatch.setattr(engine_module, "sample", lambda logits, params, generator: 7)
+    replace_sampling(monkeypatch, lambda logits, params, generator: 7)
 
 
 @pytest.fixture
@@ -137,7 +137,7 @@ def test_failing_step_is_reported_to_every_request(monkeypatch, running):
     def fail(logits, params, generator):
         raise RuntimeError("sampling failed")
 
-    monkeypatch.setattr(engine_module, "sample", fail)
+    replace_sampling(monkeypatch, fail)
     collectors = [Collector(), Collector()]
     handles = []
     for collector in collectors:

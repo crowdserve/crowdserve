@@ -14,9 +14,9 @@ import uvicorn
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
+from test_sampling import replace_sampling
 from test_server import PROMPT, TIMEOUT, RunningServer, events, serve, wait_until
 
-import servellm.engine as engine_module
 from servellm.router.app import create_app, match_text
 
 COMPLETIONS = "/v1/completions"
@@ -406,7 +406,7 @@ def test_conversation_stays_on_one_replica_and_reuses_its_cache(real):
 
 
 def test_disconnect_frees_blocks_behind_the_router(tiny_checkpoint, monkeypatch):
-    monkeypatch.setattr(engine_module, "sample", lambda logits, params, generator: 7)
+    replace_sampling(monkeypatch, lambda logits, params, generator: 7)
     body = {"prompt": PROMPT, "max_tokens": 3000, "stream": True}
     with (
         serve(tiny_checkpoint, max_num_seqs=1) as server,

@@ -3,13 +3,14 @@
 import pytest
 import torch
 from test_generation import IdTokenizer
+from test_sampling import replace_sampling
 
-import servellm.engine as engine_module
 import servellm.generation as generation_module
 from servellm.config import EngineConfig
 from servellm.engine import LLMEngine, generate
 from servellm.generation import generate as m2_generate
 from servellm.sampling import SamplingParams
+from servellm.sampling import sample as greedy_sample
 
 PREFIX = list(range(1000, 1040))
 SUFFIX_LENGTHS = [3, 9, 17, 1, 25]
@@ -171,12 +172,11 @@ def test_mixed_length_batch_logits_match_m2_at_every_step(tiny_checkpoint, monke
     engine = make_engine(tiny_checkpoint, max_num_seqs=4)
     params = SamplingParams(temperature=0, max_tokens=32)
     prompts = concurrent_prompts(4)
-    original_sample = engine_module.sample
 
     def capture(captured):
         def sample(logits, sampling_params, generator):
             captured.append(logits.detach().clone())
-            token_id = original_sample(logits, sampling_params, generator)
+            token_id = greedy_sample(logits, sampling_params, generator)
             return 0 if token_id in IdTokenizer.stop_token_ids else token_id
 
         return sample
@@ -188,7 +188,7 @@ def test_mixed_length_batch_logits_match_m2_at_every_step(tiny_checkpoint, monke
         m2_generate(engine.model, IdTokenizer(), prompt, params)
 
     batched = []
-    monkeypatch.setattr(engine_module, "sample", capture(batched))
+    replace_sampling(monkeypatch, capture(batched))
     generate(engine, prompts, params)
 
     assert len(batched) == 4 * 32
@@ -200,7 +200,7 @@ def test_mixed_length_batch_logits_match_m2_at_every_step(tiny_checkpoint, monke
 
 
 def test_step_reports_each_scheduled_request(tiny_checkpoint, monkeypatch):
-    monkeypatch.setattr(engine_module, "sample", lambda logits, params, generator: 7)
+    replace_sampling(monkeypatch, lambda logits, params, generator: 7)
     engine = make_engine(tiny_checkpoint)
     request_id = engine.add_request(PREFIX[:5], SamplingParams(temperature=0, max_tokens=3))
 
@@ -218,7 +218,7 @@ def test_step_reports_each_scheduled_request(tiny_checkpoint, monkeypatch):
 
 def test_stop_token_ends_the_request_and_is_not_emitted(tiny_checkpoint, monkeypatch):
     tokens = iter([7, 8, 151645])
-    monkeypatch.setattr(engine_module, "sample", lambda logits, params, generator: next(tokens))
+    replace_sampling(monkeypatch, lambda logits, params, generator: next(tokens))
     engine = make_engine(tiny_checkpoint)
     engine.add_request(PREFIX[:5], SamplingParams(temperature=0, max_tokens=10))
 
@@ -231,7 +231,7 @@ def test_stop_token_ends_the_request_and_is_not_emitted(tiny_checkpoint, monkeyp
 
 def test_ignore_eos_treats_a_stop_token_as_output(tiny_checkpoint, monkeypatch):
     tokens = iter([7, 151645, 8, 151643, 9])
-    monkeypatch.setattr(engine_module, "sample", lambda logits, params, generator: next(tokens))
+    replace_sampling(monkeypatch, lambda logits, params, generator: next(tokens))
     engine = make_engine(tiny_checkpoint)
     params = SamplingParams(temperature=0, max_tokens=4, ignore_eos=True)
     engine.add_request(PREFIX[:5], params)
@@ -247,7 +247,7 @@ def test_ignore_eos_treats_a_stop_token_as_output(tiny_checkpoint, monkeypatch):
 
 def test_ignore_eos_keeps_stop_strings(tiny_checkpoint, monkeypatch):
     tokens = iter([151645, 8])
-    monkeypatch.setattr(engine_module, "sample", lambda logits, params, generator: next(tokens))
+    replace_sampling(monkeypatch, lambda logits, params, generator: next(tokens))
     engine = make_engine(tiny_checkpoint)
     params = SamplingParams(temperature=0, max_tokens=9, stop=["8"], ignore_eos=True)
     engine.add_request(PREFIX[:5], params)
@@ -266,7 +266,7 @@ def test_stop_string_matches_m2(tiny_checkpoint):
 
 
 def test_add_request_checks_and_clamps_max_tokens(tiny_checkpoint, monkeypatch):
-    monkeypatch.setattr(engine_module, "sample", lambda logits, params, generator: 7)
+    replace_sampling(monkeypatch, lambda logits, params, generator: 7)
     engine = make_engine(tiny_checkpoint, max_model_len=64)
 
     with pytest.raises(ValueError):
@@ -312,7 +312,7 @@ class ByteTokenizer:
 
 def run_bytes(tiny_checkpoint, monkeypatch, data: bytes, **params) -> list[str]:
     generated = iter(data)
-    monkeypatch.setattr(engine_module, "sample", lambda *args: next(generated))
+    replace_sampling(monkeypatch, lambda *args: next(generated))
     engine = make_engine(tiny_checkpoint)
     engine.tokenizer = ByteTokenizer()
     engine.add_request([1000, 1001], SamplingParams(max_tokens=len(data), **params))
@@ -330,7 +330,7 @@ def test_characters_split_across_tokens_are_returned_whole(tiny_checkpoint, monk
     assert [piece for piece in pieces if piece] == list(text)
 
     generated = iter(text.encode())
-    monkeypatch.setattr(engine_module, "sample", lambda *args: next(generated))
+    replace_sampling(monkeypatch, lambda *args: next(generated))
     engine = make_engine(tiny_checkpoint)
     engine.tokenizer = ByteTokenizer()
     assert generate(engine, ["abc"], SamplingParams(max_tokens=len(text.encode()))) == [text]

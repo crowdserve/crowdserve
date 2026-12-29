@@ -18,6 +18,26 @@ class SamplingParams:
     ignore_eos: bool = False
 
 
+def is_greedy(params: SamplingParams) -> bool:
+    return 0 <= params.temperature < GREEDY_BELOW_TEMPERATURE
+
+
+def sample_batch(
+    logits: torch.Tensor,
+    params: list[SamplingParams],
+    generators: list[torch.Generator | None],
+) -> list[int]:
+    """Pick one token id per row of `logits` ([R, vocab]).
+
+    All greedy rows share one argmax and one copy to the CPU; the others are sampled one by one.
+    """
+    best = logits.argmax(dim=-1).tolist() if any(map(is_greedy, params)) else []
+    return [
+        best[row] if is_greedy(row_params) else sample(logits[row], row_params, generator)
+        for row, (row_params, generator) in enumerate(zip(params, generators, strict=True))
+    ]
+
+
 def sample(
     logits_fp32: torch.Tensor,
     params: SamplingParams,
@@ -39,7 +59,7 @@ def sample(
     if not 0 < params.top_p <= 1:
         raise ValueError("top_p must be in (0, 1]")
 
-    if params.temperature < GREEDY_BELOW_TEMPERATURE:
+    if is_greedy(params):
         return int(torch.argmax(logits).item())
 
     logits = logits / params.temperature

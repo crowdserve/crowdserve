@@ -4,15 +4,16 @@ import pytest
 import torch
 from test_engine import concurrent_prompts
 from test_generation import IdTokenizer
+from test_sampling import replace_sampling
 from torch.utils._python_dispatch import TorchDispatchMode
 from transformers import AutoModelForCausalLM
 
-import servellm.engine as engine_module
 from servellm.config import EngineConfig
 from servellm.engine import LLMEngine, generate
 from servellm.model.llama import RMSNorm, RotaryEmbedding, apply_rotary
 from servellm.model.loader import load_model
 from servellm.sampling import SamplingParams
+from servellm.sampling import sample as greedy_sample
 
 
 def load(path, dtype):
@@ -133,13 +134,12 @@ def test_error_is_no_larger_than_hugging_face(tiny_checkpoint):
 
 def test_engine_runs_in_bfloat16(tiny_checkpoint, monkeypatch):
     first_logits = []
-    original_sample = engine_module.sample
 
     def sample(logits, params, generator):
         first_logits.append(logits.float())
-        return original_sample(logits, params, generator)
+        return greedy_sample(logits, params, generator)
 
-    monkeypatch.setattr(engine_module, "sample", sample)
+    replace_sampling(monkeypatch, sample)
     config = EngineConfig(
         model_path=str(tiny_checkpoint),
         device="cpu",

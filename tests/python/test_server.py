@@ -16,6 +16,7 @@ import uvicorn
 from test_engine import make_engine
 from test_generation import IdTokenizer
 from test_runtime_scheduler import STATS_KEYS
+from test_sampling import replace_sampling
 
 import servellm.engine as engine_module
 from servellm.config import EngineConfig
@@ -248,7 +249,7 @@ def test_seeded_sampling_is_reproducible(server):
 
 
 def test_ignore_eos(server, monkeypatch):
-    monkeypatch.setattr(engine_module, "sample", lambda logits, params, generator: 151645)
+    replace_sampling(monkeypatch, lambda logits, params, generator: 151645)
     options = {"model": "m", "prompt": PROMPT, "max_tokens": 5}
     normal = server.client.completions.create(**options)
     ignoring = server.client.completions.create(**options, extra_body={"ignore_eos": True})
@@ -379,7 +380,7 @@ def test_stats_and_health(server):
 
 @pytest.fixture
 def never_stop(monkeypatch):
-    monkeypatch.setattr(engine_module, "sample", lambda logits, params, generator: 7)
+    replace_sampling(monkeypatch, lambda logits, params, generator: 7)
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -429,7 +430,7 @@ def test_engine_failure(tiny_checkpoint, monkeypatch):
             raise RuntimeError("broken")
         return 7
 
-    monkeypatch.setattr(engine_module, "sample", fail_later)
+    replace_sampling(monkeypatch, fail_later)
     with serve(tiny_checkpoint) as server:
         body = {"prompt": PROMPT, "max_tokens": 50, "stream": True}
         status, _, text = server.request("/v1/completions", body)
@@ -447,7 +448,7 @@ def test_engine_failure_before_the_first_result(tiny_checkpoint, monkeypatch):
     def fail(logits, params, generator):
         raise RuntimeError("broken")
 
-    monkeypatch.setattr(engine_module, "sample", fail)
+    replace_sampling(monkeypatch, fail)
     with serve(tiny_checkpoint) as server:
         status, reply = server.json("/v1/completions", {"prompt": PROMPT, "stream": True})
         assert (status, reply["error"]["code"]) == (503, "engine_failed")

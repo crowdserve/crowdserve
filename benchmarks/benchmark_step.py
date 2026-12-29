@@ -89,7 +89,7 @@ def timed_parts(engine: LLMEngine) -> Iterator[dict[str, float]]:
         return wrapper
 
     runtime, model = engine.runtime, engine.model
-    original_inputs, original_sample = engine_module.to_model_inputs, engine_module.sample
+    original_inputs, original_sample = engine_module.to_model_inputs, engine_module.sample_batch
 
     def timed_model(*args, **kwargs):
         began = time.perf_counter()
@@ -104,14 +104,14 @@ def timed_parts(engine: LLMEngine) -> Iterator[dict[str, float]]:
     engine.model = timed_model
     engine._advance = timed("detokenizing and stop checks", engine._advance)
     engine_module.to_model_inputs = timed("building and copying inputs", original_inputs)
-    engine_module.sample = timed("sampling", original_sample)
+    engine_module.sample_batch = timed("sampling", original_sample)
     try:
         yield seconds
     finally:
         engine.runtime, engine.model = runtime, model
         del engine._advance
         engine_module.to_model_inputs = original_inputs
-        engine_module.sample = original_sample
+        engine_module.sample_batch = original_sample
 
 
 @contextmanager

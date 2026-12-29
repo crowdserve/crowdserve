@@ -198,11 +198,21 @@ def step_options(step_script, **changes):
 
 def test_step_benchmark_leaves_the_engine_unchanged(step_script, tiny_checkpoint):
     engine = make_engine(tiny_checkpoint, max_num_seqs=8)
-    before = (engine.runtime, engine.model, engine_module.sample, engine_module.to_model_inputs)
+    before = (
+        engine.runtime,
+        engine.model,
+        engine_module.sample_batch,
+        engine_module.to_model_inputs,
+    )
     options = step_options(step_script)
     entries = step_script.benchmark(engine, ChatTokenizer(), options, TOKENS)
 
-    after = (engine.runtime, engine.model, engine_module.sample, engine_module.to_model_inputs)
+    after = (
+        engine.runtime,
+        engine.model,
+        engine_module.sample_batch,
+        engine_module.to_model_inputs,
+    )
     assert before == after
     assert "_advance" not in vars(engine)
     assert not engine.has_unfinished_requests()
