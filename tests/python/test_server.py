@@ -247,6 +247,16 @@ def test_seeded_sampling_is_reproducible(server):
     assert len(texts) == 1
 
 
+def test_ignore_eos(server, monkeypatch):
+    monkeypatch.setattr(engine_module, "sample", lambda logits, params, generator: 151645)
+    options = {"model": "m", "prompt": PROMPT, "max_tokens": 5}
+    normal = server.client.completions.create(**options)
+    ignoring = server.client.completions.create(**options, extra_body={"ignore_eos": True})
+    assert normal.choices[0].finish_reason == "stop"
+    assert ignoring.choices[0].finish_reason == "length"
+    assert ignoring.usage.completion_tokens == 5
+
+
 def test_concurrent_requests(server, tiny_checkpoint):
     prompts = [" ".join(map(str, range(1000 + 40 * i, 1003 + 42 * i))) for i in range(16)]
     params = SamplingParams(temperature=0, max_tokens=8)
@@ -285,6 +295,7 @@ BAD_FIELDS = [
     ({"stop": {}}, "invalid_value"),
     ({"seed": 2**63}, "invalid_value"),
     ({"stream": 1}, "invalid_value"),
+    ({"ignore_eos": 1}, "invalid_value"),
     ({"stream_options": 1}, "invalid_value"),
     ({"stream_options": {"include_usage": 1}}, "invalid_value"),
     ({"model": 3}, "invalid_value"),

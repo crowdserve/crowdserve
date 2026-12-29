@@ -374,6 +374,7 @@ def _parse_request(raw: bytes, chat: bool, config: EngineConfig) -> ApiRequest:
             max_tokens=max_tokens,
             stop=_stop(body),
             seed=_seed(body),
+            ignore_eos=_boolean(body, "ignore_eos"),
         ),
         stream=_boolean(body, "stream"),
         include_usage=_boolean(stream_options, "include_usage"),

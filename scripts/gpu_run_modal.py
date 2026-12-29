@@ -1,6 +1,7 @@
 """Run the GPU tests and benchmarks on Modal and download the results (D-049).
 
 python -m modal run --detach scripts/gpu_run_modal.py
+python -m modal run --detach scripts/gpu_run_modal.py --only step,sweep,prefix
 python -m modal run scripts/gpu_run_modal.py --download-only
 """
 
@@ -37,6 +38,9 @@ app = modal.App("servellm-gpu-run", image=image)
 BENCHMARKS = {
     "multi-turn": "benchmarks/benchmark_multi_turn.py",
     "router": "benchmarks/benchmark_router.py",
+    "step": "benchmarks/benchmark_step.py",
+    "sweep": "benchmarks/benchmark_engine.py --parts sweep hugging-face",
+    "prefix": "benchmarks/benchmark_engine.py --parts prefix-cache runtime",
 }
 
 
@@ -75,10 +79,10 @@ def run_benchmark(name: str, run: str, commit: str) -> int:
 
 
 @app.function(timeout=8 * HOUR)
-def run_everything(run: str, commit: str) -> dict[str, int]:
+def run_everything(run: str, commit: str, benchmarks: list[str]) -> dict[str, int]:
     codes = {"tests": run_tests.remote(run, commit)}
     if codes["tests"] == 0:
-        calls = {name: run_benchmark.spawn(name, run, commit) for name in BENCHMARKS}
+        calls = {name: run_benchmark.spawn(name, run, commit) for name in benchmarks}
         codes |= {name: call.get() for name, call in calls.items()}
     print(f"exit codes: {codes}")
     return codes
@@ -102,15 +106,20 @@ def save_results() -> Path | None:
 
 
 @app.local_entrypoint()
-def main(download_only: bool = False) -> None:
+def main(download_only: bool = False, only: str = "") -> None:
     if download_only:
         save_results()
         return
 
+    benchmarks = only.split(",") if only else list(BENCHMARKS)
+    unknown = [name for name in benchmarks if name not in BENCHMARKS]
+    if unknown:
+        sys.exit(f"unknown benchmark {', '.join(unknown)}; choose from {', '.join(BENCHMARKS)}")
+
     git = ["git", "-C", str(LOCAL_REPO), "rev-parse", "--short", "HEAD"]
     commit = subprocess.run(git, capture_output=True, text=True, check=True).stdout.strip()
     run = f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{commit}"
-    codes = run_everything.remote(run, commit)
+    codes = run_everything.remote(run, commit, benchmarks)
     save_results()
 
     for name, code in codes.items():

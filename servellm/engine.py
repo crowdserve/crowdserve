@@ -159,6 +159,7 @@ class LLMEngine:
             sampled.append(token_id)
 
             finish_reason = self._advance(state, token_id)
+            hidden = self._is_stop_token(state, token_id)
             if finish_reason is not None:
                 finished.append(request_id)
 
@@ -172,7 +173,7 @@ class LLMEngine:
             outputs.append(
                 RequestOutput(
                     request_id=request_id,
-                    new_token_ids=[] if token_id in self.tokenizer.stop_token_ids else [token_id],
+                    new_token_ids=[] if hidden else [token_id],
                     new_text=new_text,
                     finished=finish_reason is not None,
                     finish_reason=finish_reason,
@@ -189,9 +190,12 @@ class LLMEngine:
 
         return outputs
 
+    def _is_stop_token(self, state: _RequestState, token_id: int) -> bool:
+        return not state.params.ignore_eos and token_id in self.tokenizer.stop_token_ids
+
     def _advance(self, state: _RequestState, token_id: int) -> str | None:
         """Apply one sampled token; return the finish reason, or None if the request goes on."""
-        if token_id in self.tokenizer.stop_token_ids:
+        if self._is_stop_token(state, token_id):
             return "stop"
 
         state.output_token_ids.append(token_id)

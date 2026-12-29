@@ -229,6 +229,31 @@ def test_stop_token_ends_the_request_and_is_not_emitted(tiny_checkpoint, monkeyp
     assert "".join(o.new_text for o in outputs) == "7 8"
 
 
+def test_ignore_eos_treats_a_stop_token_as_output(tiny_checkpoint, monkeypatch):
+    tokens = iter([7, 151645, 8, 151643, 9])
+    monkeypatch.setattr(engine_module, "sample", lambda logits, params, generator: next(tokens))
+    engine = make_engine(tiny_checkpoint)
+    params = SamplingParams(temperature=0, max_tokens=4, ignore_eos=True)
+    engine.add_request(PREFIX[:5], params)
+
+    outputs = [engine.step()[0] for _ in range(4)]
+
+    assert [o.new_token_ids for o in outputs] == [[7], [151645], [8], [151643]]
+    assert [o.finished for o in outputs] == [False, False, False, True]
+    assert outputs[-1].finish_reason == "length"
+    assert outputs[-1].completion_tokens == 4
+    assert not engine.has_unfinished_requests()
+
+
+def test_ignore_eos_keeps_stop_strings(tiny_checkpoint, monkeypatch):
+    tokens = iter([151645, 8])
+    monkeypatch.setattr(engine_module, "sample", lambda logits, params, generator: next(tokens))
+    engine = make_engine(tiny_checkpoint)
+    params = SamplingParams(temperature=0, max_tokens=9, stop=["8"], ignore_eos=True)
+    engine.add_request(PREFIX[:5], params)
+    assert [engine.step()[0].finish_reason for _ in range(2)] == [None, "stop"]
+
+
 def test_stop_string_matches_m2(tiny_checkpoint):
     engine = make_engine(tiny_checkpoint)
     prompt = prompts()[0]
