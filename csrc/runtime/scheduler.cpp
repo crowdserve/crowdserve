@@ -43,10 +43,10 @@ void Scheduler::add_request(
 
     const std::size_t total_tokens = prompt_token_ids.size() + max_new_tokens;
 
-    if (total_tokens > max_model_len_) {
+    if (!fits_model(total_tokens)) {
         throw std::invalid_argument("Prompt plus max_new_tokens exceeds max_model_len");
     }
-    if (blocks_for_tokens(total_tokens, block_size_) > num_blocks_) {
+    if (!fits_pool(total_tokens)) {
         throw std::invalid_argument("Request needs more blocks than the pool holds");
     }
 
@@ -58,6 +58,34 @@ void Scheduler::add_request(
 
     requests_.emplace(request_id, std::move(request));
     waiting_.push_back(request_id);
+}
+
+bool Scheduler::raise_max_new_tokens(std::uint64_t request_id, std::size_t max_new_tokens) {
+    const auto it = requests_.find(request_id);
+    if (it == requests_.end()) {
+        throw std::invalid_argument("Unknown request id");
+    }
+
+    Request& request = it->second;
+    if (max_new_tokens <= request.max_new_tokens) {
+        return true;
+    }
+
+    const std::size_t total_tokens = request.prompt_token_ids.size() + max_new_tokens;
+    if (!fits_model(total_tokens) || !fits_pool(total_tokens)) {
+        return false;
+    }
+
+    request.max_new_tokens = max_new_tokens;
+    return true;
+}
+
+bool Scheduler::fits_model(std::size_t total_tokens) const noexcept {
+    return total_tokens <= max_model_len_;
+}
+
+bool Scheduler::fits_pool(std::size_t total_tokens) const {
+    return blocks_for_tokens(total_tokens, block_size_) <= num_blocks_;
 }
 
 SchedulerOutput Scheduler::schedule() {

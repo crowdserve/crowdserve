@@ -61,6 +61,39 @@ TEST(RuntimeTest, AddRequestRejectsInvalidRequests) {
     EXPECT_EQ(runtime.stats().at("num_waiting"), 2U);
 }
 
+TEST(RuntimeTest, RaiseMaxNewTokensChecksTheLimits) {
+    Runtime runtime = make_runtime(4, 100);
+    runtime.add_request(1, make_tokens(50), 2);
+    runtime.add_request(2, make_tokens(5), 2);
+
+    EXPECT_THROW((void)runtime.raise_max_new_tokens(9, 4), std::invalid_argument);
+    EXPECT_TRUE(runtime.raise_max_new_tokens(1, 14));
+    EXPECT_FALSE(runtime.raise_max_new_tokens(1, 15));
+    EXPECT_FALSE(runtime.raise_max_new_tokens(2, 96));
+    EXPECT_TRUE(runtime.raise_max_new_tokens(1, 0));
+}
+
+TEST(RuntimeTest, RaisedLimitIsUsedAndNeverLowered) {
+    Runtime runtime = make_runtime();
+    runtime.add_request(1, make_tokens(5), 1);
+    EXPECT_TRUE(runtime.raise_max_new_tokens(1, 3));
+    EXPECT_TRUE(runtime.raise_max_new_tokens(1, 2));
+
+    (void)runtime.schedule();
+    runtime.update({7}, {});
+    (void)runtime.schedule();
+    EXPECT_TRUE(runtime.raise_max_new_tokens(1, 4));
+    runtime.update({7}, {});
+    (void)runtime.schedule();
+    runtime.update({7}, {});
+    (void)runtime.schedule();
+    EXPECT_THROW(runtime.update({7}, {}), std::invalid_argument);
+    runtime.update({7}, {1});
+
+    EXPECT_EQ(runtime.stats().at("active_blocks"), 0U);
+    EXPECT_THROW((void)runtime.raise_max_new_tokens(1, 5), std::invalid_argument);
+}
+
 TEST(RuntimeTest, ScheduleWhenIdleIsEmpty) {
     Runtime runtime = make_runtime();
     const SchedulerOutput output = runtime.schedule();

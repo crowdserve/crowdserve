@@ -171,6 +171,12 @@ PYBIND11_MODULE(_runtime, m) {
             py::arg("prompt_token_ids"),
             py::arg("max_new_tokens")
         )
+        .def(
+            "raise_max_new_tokens",
+            &Runtime::raise_max_new_tokens,
+            py::arg("request_id"),
+            py::arg("max_new_tokens")
+        )
         .def("schedule", [](Runtime& runtime) { return to_python(runtime.schedule()); })
         .def(
             "update",

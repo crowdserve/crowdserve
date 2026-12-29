@@ -12,6 +12,7 @@ import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from functools import partial
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -55,11 +56,34 @@ class _Disconnected:
     pass
 
 
+class _Outbox:
+    """Carries results to the event loop, with one wake-up for all that are waiting."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        self._loop = loop
+        self._lock = threading.Lock()
+        self._items: list[tuple[asyncio.Queue, RequestOutput | Exception]] = []
+
+    def put(self, results: asyncio.Queue, result: RequestOutput | Exception) -> None:
+        with self._lock:
+            self._items.append((results, result))
+            if len(self._items) > 1:
+                return
+        self._loop.call_soon_threadsafe(self._deliver)
+
+    def _deliver(self) -> None:
+        with self._lock:
+            items, self._items = self._items, []
+        for results, result in items:
+            results.put_nowait(result)
+
+
 class ServerState:
     def __init__(self, config: EngineConfig) -> None:
         self.config = config
         self.tokenizer = None
         self.engine_thread: EngineThread | None = None
+        self.outbox: _Outbox | None = None
         self.load_failed = False
         self.on_load_failed: Callable[[], None] = lambda: None
         self._closing = False
@@ -109,6 +133,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        state.outbox = _Outbox(asyncio.get_running_loop())
         threading.Thread(
             target=state.load,
             args=(load_engine, load_tokenizer),
@@ -155,11 +180,8 @@ async def _generate(state: ServerState, request: Request, chat: bool) -> Respons
     api_request = _parse_request(await request.body(), chat, state.config)
     prompt_token_ids = _encode(state, api_request)
 
-    loop = asyncio.get_running_loop()
     results: asyncio.Queue = asyncio.Queue()
-
-    def on_output(result: RequestOutput | Exception) -> None:
-        loop.call_soon_threadsafe(results.put_nowait, result)
+    on_output = partial(state.outbox.put, results)
 
     try:
         handle = engine_thread.submit(prompt_token_ids, api_request.params, on_output)
@@ -225,21 +247,25 @@ async def _stream(
     try:
         if reply.request.chat:
             yield _event(reply.chunk({"role": "assistant", "content": ""}, None))
-        result = first
+        waiting = [first]
         while True:
-            if result.new_text:
-                yield _event(reply.text_chunk(result.new_text))
-            if result.finished:
+            outputs = [result for result in waiting if isinstance(result, RequestOutput)]
+            text = "".join(output.new_text for output in outputs)
+            if text:
+                yield _event(reply.text_chunk(text))
+            if outputs and outputs[-1].finished:
                 break
-            result = await results.get()
-            if isinstance(result, _Disconnected):
-                return
-            if isinstance(result, Exception):
+            if any(isinstance(result, Exception) for result in waiting):
                 yield _event(ApiError(503, "engine_failed", "The engine has stopped").body())
                 return
-        yield _event(reply.final_chunk(result.finish_reason))
+            waiting = [await results.get()]
+            while not results.empty():
+                waiting.append(results.get_nowait())
+            if any(isinstance(result, _Disconnected) for result in waiting):
+                return
+        yield _event(reply.final_chunk(outputs[-1].finish_reason))
         if reply.request.include_usage:
-            yield _event(reply.usage_chunk(result))
+            yield _event(reply.usage_chunk(outputs[-1]))
         yield "data: [DONE]\n\n"
     finally:
         watcher.cancel()
@@ -482,6 +508,7 @@ def parse_args(argv: list[str] | None = None) -> tuple[EngineConfig, str, int]:
     parser.add_argument("--no-prefix-caching", action="store_true")
     parser.add_argument("--reply-caching", action="store_true")
     parser.add_argument("--no-cuda-graphs", action="store_true")
+    parser.add_argument("--no-shared-replies", action="store_true")
     args = parser.parse_args(argv)
 
     try:
@@ -496,6 +523,7 @@ def parse_args(argv: list[str] | None = None) -> tuple[EngineConfig, str, int]:
             enable_prefix_caching=not args.no_prefix_caching,
             enable_reply_caching=args.reply_caching,
             enable_cuda_graphs=not args.no_cuda_graphs,
+            enable_shared_replies=not args.no_shared_replies,
         )
     except ValueError as exc:
         parser.error(str(exc))

@@ -3,6 +3,7 @@
 `LLMEngine.step()` runs one scheduler step: `Runtime.schedule()`, the M4 paged forward,
 sampling and stop checks in Python, then `Runtime.update()`. Requests join and
 leave at every step, and preempted requests resume by recompute (M8, D-039).
+Equal greedy requests share one computation, which is one request for the Runtime (M17, D-066).
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from servellm.runtime import (
     compute_num_blocks,
     to_model_inputs,
 )
-from servellm.sampling import SamplingParams, sample_batch
+from servellm.sampling import SamplingParams, is_greedy, sample_batch
 
 if TYPE_CHECKING:
     from servellm.model.llama import LlamaModel
@@ -60,15 +61,30 @@ class RequestOutput:
 
 
 @dataclass
-class _RequestState:
-    prompt_token_ids: list[int]
+class _Member:
+    """One request and how much of its computation it has received."""
+
+    request_id: int
     params: SamplingParams
     max_tokens: int
-    generator: torch.Generator
-    output_token_ids: list[int] = field(default_factory=list)
-    text: str = ""
-    emitted_text: str = ""
     cached_tokens: int | None = None
+    num_tokens: int = 0
+    emitted_text: str = ""
+
+
+@dataclass
+class _Computation:
+    """One request of the Runtime. Equal greedy requests are members of the same one."""
+
+    id: int
+    prompt_token_ids: list[int]
+    share_key: tuple[int, ...] | None
+    params: SamplingParams
+    generator: torch.Generator
+    members: list[_Member]
+    token_ids: list[int] = field(default_factory=list)
+    text: str = ""
+    delivered_tokens: int = 0
 
 
 class LLMEngine:
@@ -114,8 +130,12 @@ class LLMEngine:
             enable_reply_caching=config.enable_reply_caching,
         )
 
-        self._requests: dict[int, _RequestState] = {}
+        self._computations: dict[int, _Computation] = {}
+        self._computation_of: dict[int, _Computation] = {}
+        self._newest_shared: dict[tuple[int, ...], _Computation] = {}
         self._next_request_id = 0
+        self._shared_requests = 0
+        self._shared_tokens = 0
         self.decode_graphs = self._record_decode_graphs()
 
     def _record_decode_graphs(self) -> DecodeGraphs | None:
@@ -141,19 +161,61 @@ class LLMEngine:
 
         max_tokens = min(params.max_tokens, self.config.max_model_len - len(prompt_token_ids))
 
+        request_id = self._next_request_id
+        member = _Member(request_id, params, max_tokens)
+        share_key = (
+            tuple(prompt_token_ids)
+            if self.config.enable_shared_replies and is_greedy(params)
+            else None
+        )
+        computation = self._join(share_key, member)
+        if computation is None:
+            computation = self._start(prompt_token_ids, share_key, member)
+
+        self._computation_of[request_id] = computation
+        self._next_request_id += 1
+        return request_id
+
+    def _join(self, share_key: tuple[int, ...] | None, member: _Member) -> _Computation | None:
+        """Make the request a member of a computation in progress that gives the same tokens."""
+        computation = self._newest_shared.get(share_key)
+        if computation is None or (member.params.stop and computation.token_ids):
+            return None
+        if not self.runtime.raise_max_new_tokens(computation.id, member.max_tokens):
+            return None
+
+        member.cached_tokens = len(computation.prompt_token_ids)
+        computation.members.append(member)
+        self._shared_requests += 1
+        return computation
+
+    def _start(
+        self, prompt_token_ids: list[int], share_key: tuple[int, ...] | None, member: _Member
+    ) -> _Computation:
         generator = torch.Generator(device=self.device)
-        if params.seed is None:
+        if member.params.seed is None:
             generator.seed()
         else:
-            generator.manual_seed(params.seed)
+            generator.manual_seed(member.params.seed)
 
-        request_id = self._next_request_id
-        self.runtime.add_request(request_id, list(prompt_token_ids), max_tokens)
-        self._next_request_id += 1
-        self._requests[request_id] = _RequestState(
-            list(prompt_token_ids), params, max_tokens, generator
+        self.runtime.add_request(member.request_id, list(prompt_token_ids), member.max_tokens)
+        computation = _Computation(
+            id=member.request_id,
+            prompt_token_ids=list(prompt_token_ids),
+            share_key=share_key,
+            params=member.params,
+            generator=generator,
+            members=[member],
         )
-        return request_id
+        self._computations[computation.id] = computation
+        if share_key is not None:
+            self._newest_shared[share_key] = computation
+        return computation
+
+    def _forget(self, computation: _Computation) -> None:
+        del self._computations[computation.id]
+        if self._newest_shared.get(computation.share_key) is computation:
+            del self._newest_shared[computation.share_key]
 
     def _forward(self, scheduled: SchedulerOutput) -> torch.Tensor:
         if self.decode_graphs is not None and only_decodes(scheduled):
@@ -165,89 +227,123 @@ class LLMEngine:
             return self.model(input_ids, positions, kv_cache=self.kv_cache, attn_metadata=metadata)
 
     def step(self) -> list[RequestOutput]:
-        """Run one scheduler step and return one output per scheduled request."""
+        """Run one scheduler step and return one output per member of each scheduled computation."""
         scheduled = self.runtime.schedule()
-        request_ids = [int(r) for r in scheduled.request_ids]
-        if not request_ids:
+        computation_ids = [int(r) for r in scheduled.request_ids]
+        if not computation_ids:
             return []
 
         logits = self._forward(scheduled)
 
-        states = [self._requests[request_id] for request_id in request_ids]
+        computations = [self._computations[computation_id] for computation_id in computation_ids]
         sampled = sample_batch(
-            logits, [state.params for state in states], [state.generator for state in states]
+            logits,
+            [computation.params for computation in computations],
+            [computation.generator for computation in computations],
         )
-        finished: list[int] = []
         outputs: list[RequestOutput] = []
+        for row, (computation, token_id) in enumerate(zip(computations, sampled, strict=True)):
+            first = computation.members[0]
+            if first.cached_tokens is None:
+                first.cached_tokens = int(scheduled.num_cached_tokens[row])
+            outputs += self._advance(computation, token_id)
 
-        for row, (request_id, state, token_id) in enumerate(
-            zip(request_ids, states, sampled, strict=True)
-        ):
-            if state.cached_tokens is None:
-                state.cached_tokens = int(scheduled.num_cached_tokens[row])
-            finish_reason = self._advance(state, token_id)
-            hidden = self._is_stop_token(state, token_id)
-            if finish_reason is not None:
-                finished.append(request_id)
-
-            ready = state.text
-            if finish_reason is None:
-                ready = ready.rstrip("\ufffd")
-                ready = ready[: len(ready) - _stop_holdback(ready, state.params.stop)]
-            new_text = ready[len(state.emitted_text) :]
-            if new_text:
-                state.emitted_text = ready
-            outputs.append(
-                RequestOutput(
-                    request_id=request_id,
-                    new_token_ids=[] if hidden else [token_id],
-                    new_text=new_text,
-                    finished=finish_reason is not None,
-                    finish_reason=finish_reason,
-                    prompt_tokens=len(state.prompt_token_ids),
-                    completion_tokens=len(state.output_token_ids),
-                    cached_tokens=state.cached_tokens,
-                )
-            )
-
-        self.runtime.update(sampled, finished)
-
-        for request_id in finished:
-            del self._requests[request_id]
+        finished = [computation for computation in computations if not computation.members]
+        self.runtime.update(sampled, [computation.id for computation in finished])
+        for computation in finished:
+            self._forget(computation)
 
         return outputs
 
-    def _is_stop_token(self, state: _RequestState, token_id: int) -> bool:
-        return not state.params.ignore_eos and token_id in self.tokenizer.stop_token_ids
+    def _advance(self, computation: _Computation, token_id: int) -> list[RequestOutput]:
+        """Add one sampled token, and give every member what it has not received yet."""
+        earlier_text = computation.text
+        computation.token_ids.append(token_id)
+        if token_id not in self.tokenizer.stop_token_ids or any(
+            member.params.ignore_eos for member in computation.members
+        ):
+            computation.text = self.tokenizer.decode(computation.token_ids)
 
-    def _advance(self, state: _RequestState, token_id: int) -> str | None:
-        """Apply one sampled token; return the finish reason, or None if the request goes on."""
-        if self._is_stop_token(state, token_id):
-            return "stop"
+        outputs = [
+            self._deliver(computation, member, earlier_text) for member in computation.members
+        ]
+        for output in outputs:
+            if output.finished:
+                del self._computation_of[output.request_id]
+        computation.members = [
+            member
+            for member, output in zip(computation.members, outputs, strict=True)
+            if not output.finished
+        ]
+        return outputs
 
-        state.output_token_ids.append(token_id)
-        text = self.tokenizer.decode(state.output_token_ids)
+    def _deliver(
+        self, computation: _Computation, member: _Member, earlier_text: str
+    ) -> RequestOutput:
+        start = member.num_tokens
+        end, finish_reason = self._end_of_reply(computation, member)
 
-        if state.params.stop:
-            cut = min((text.find(s) for s in state.params.stop if s in text), default=-1)
+        if end == len(computation.token_ids):
+            text = computation.text
+        elif end == len(computation.token_ids) - 1:
+            text = earlier_text
+        else:
+            text = self.tokenizer.decode(computation.token_ids[:end])
+
+        if end > start and member.params.stop:
+            cut = min((text.find(s) for s in member.params.stop if s in text), default=-1)
             if cut != -1:
-                state.text = text[:cut]
-                return "stop"
+                text, finish_reason = text[:cut], "stop"
 
-        state.text = text
-        if len(state.output_token_ids) >= state.max_tokens:
-            return "length"
-        return None
+        if finish_reason is None:
+            text = text.rstrip("\ufffd")
+            text = text[: len(text) - _stop_holdback(text, member.params.stop)]
+        new_text = text[len(member.emitted_text) :]
+        if new_text:
+            member.emitted_text = text
+
+        member.num_tokens = end
+        first_seen = max(0, end - computation.delivered_tokens)
+        self._shared_tokens += end - start - first_seen
+        computation.delivered_tokens += first_seen
+
+        return RequestOutput(
+            request_id=member.request_id,
+            new_token_ids=computation.token_ids[start:end],
+            new_text=new_text,
+            finished=finish_reason is not None,
+            finish_reason=finish_reason,
+            prompt_tokens=len(computation.prompt_token_ids),
+            completion_tokens=end,
+            cached_tokens=member.cached_tokens,
+        )
+
+    def _end_of_reply(self, computation: _Computation, member: _Member) -> tuple[int, str | None]:
+        """How many tokens of the computation belong to this member, and why it ends there."""
+        available = min(len(computation.token_ids), member.max_tokens)
+        if not member.params.ignore_eos:
+            for position in range(member.num_tokens, available):
+                if computation.token_ids[position] in self.tokenizer.stop_token_ids:
+                    return position, "stop"
+        return available, "length" if available == member.max_tokens else None
 
     def abort(self, request_id: int) -> None:
-        self.runtime.abort(request_id)
-        self._requests.pop(request_id, None)
+        computation = self._computation_of.pop(request_id, None)
+        if computation is None:
+            return
+        computation.members = [m for m in computation.members if m.request_id != request_id]
+        if not computation.members:
+            self.runtime.abort(computation.id)
+            self._forget(computation)
 
     def stats(self) -> dict:
-        return self.runtime.stats()
+        return self.runtime.stats() | {
+            "shared_requests": self._shared_requests,
+            "shared_tokens": self._shared_tokens,
+        }
 
     def has_unfinished_requests(self) -> bool:
-        return bool(self._requests)
+        return bool(self._computation_of)
 
 
 def generate(engine: LLMEngine, prompts: list[str], params: SamplingParams) -> list[str]:

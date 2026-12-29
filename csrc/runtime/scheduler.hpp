@@ -55,6 +55,8 @@ public:
         std::size_t max_new_tokens
     );
 
+    [[nodiscard]] bool raise_max_new_tokens(std::uint64_t request_id, std::size_t max_new_tokens);
+
     SchedulerOutput schedule();
 
     void update(
@@ -88,6 +90,8 @@ private:
         std::size_t num_cached_tokens;
     };
 
+    [[nodiscard]] bool fits_model(std::size_t total_tokens) const noexcept;
+    [[nodiscard]] bool fits_pool(std::size_t total_tokens) const;
     bool decode_running(std::vector<Entry>& entries);
     void admit_waiting(std::vector<Entry>& entries);
     void preempt_last();

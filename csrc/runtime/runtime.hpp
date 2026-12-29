@@ -36,6 +36,8 @@ public:
         std::size_t max_new_tokens
     );
 
+    [[nodiscard]] bool raise_max_new_tokens(std::uint64_t request_id, std::size_t max_new_tokens);
+
     SchedulerOutput schedule();
 
     void update(

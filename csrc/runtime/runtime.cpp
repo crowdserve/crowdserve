@@ -56,6 +56,10 @@ void Runtime::add_request(
     scheduler_.add_request(request_id, prompt_token_ids, max_new_tokens);
 }
 
+bool Runtime::raise_max_new_tokens(std::uint64_t request_id, std::size_t max_new_tokens) {
+    return scheduler_.raise_max_new_tokens(request_id, max_new_tokens);
+}
+
 SchedulerOutput Runtime::schedule() {
     return scheduler_.schedule();
 }

@@ -1,3 +1,4 @@
+import asyncio
 import http.client
 import json
 import socket
@@ -9,6 +10,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import openai
 import pytest
@@ -20,9 +22,18 @@ from test_sampling import replace_sampling
 
 import servellm.engine as engine_module
 from servellm.config import EngineConfig
-from servellm.engine import generate
+from servellm.engine import RequestOutput, generate
 from servellm.sampling import SamplingParams
-from servellm.server import create_app, main, parse_args
+from servellm.server import (
+    ApiRequest,
+    _Disconnected,
+    _Outbox,
+    _Reply,
+    _stream,
+    create_app,
+    main,
+    parse_args,
+)
 
 TIMEOUT = 30
 PROMPT = "1000 1001 1002 1003 1004"
@@ -158,9 +169,10 @@ def test_streamed_completion(server, expected):
         )
     )
 
-    assert len(chunks) == 13
+    assert 2 <= len(chunks) <= 13
     assert "".join(chunk.choices[0].text for chunk in chunks) == expected
-    assert [chunk.choices[0].finish_reason for chunk in chunks] == [None] * 12 + ["length"]
+    assert {chunk.choices[0].finish_reason for chunk in chunks[:-1]} == {None}
+    assert chunks[-1].choices[0].finish_reason == "length"
     assert chunks[-1].choices[0].text == ""
     assert len({(chunk.id, chunk.created) for chunk in chunks}) == 1
 
@@ -275,6 +287,88 @@ def test_concurrent_requests(server, tiny_checkpoint):
         assert list(pool.map(complete, enumerate(prompts))) == expected
 
 
+def test_equal_and_different_requests_at_once(server, tiny_checkpoint):
+    prompts = [PROMPT] * 32 + [f"{PROMPT} {i}" for i in range(8)] + [PROMPT] * 32
+    params = SamplingParams(temperature=0, max_tokens=30)
+    texts = generate(make_engine(tiny_checkpoint, max_num_seqs=8), sorted(set(prompts)), params)
+    expected = dict(zip(sorted(set(prompts)), texts, strict=True))
+    before = server.json("/stats")[1]["shared_requests"]
+
+    def complete(item):
+        index, prompt = item
+        length = 30 - index % 3
+        options = {"model": "m", "prompt": prompt, "max_tokens": length, "temperature": 0}
+        if index % 4:
+            stream = server.client.completions.create(**options, stream=True)
+            return length, "".join(chunk.choices[0].text for chunk in stream)
+        return length, server.client.completions.create(**options).choices[0].text
+
+    with ThreadPoolExecutor(len(prompts)) as pool:
+        replies = list(pool.map(complete, enumerate(prompts)))
+
+    for prompt, (length, text) in zip(prompts, replies, strict=True):
+        assert text.split() == expected[prompt].split()[:length]
+    assert server.json("/stats")[1]["shared_requests"] > before
+
+
+def output(text, finished=False):
+    return RequestOutput(0, [7], text, finished, "length" if finished else None, 5, 3, 0)
+
+
+def streamed(first, *waiting, usage=False):
+    aborted = []
+
+    async def collect():
+        results = asyncio.Queue()
+        for result in waiting:
+            results.put_nowait(result)
+        request = ApiRequest(False, "m", PROMPT, [], SamplingParams(), True, usage)
+        handle = SimpleNamespace(abort=lambda: aborted.append(True))
+        watcher = asyncio.create_task(asyncio.sleep(TIMEOUT))
+        reply = _Reply(request, 0)
+        return [event async for event in _stream(reply, first, results, handle, watcher)]
+
+    sent = asyncio.run(asyncio.wait_for(collect(), TIMEOUT))
+    parts = [part for event in sent for part in events(event)]
+    assert aborted == [True]
+    return parts
+
+
+def test_text_that_waits_together_is_one_event():
+    parts = streamed(output("a"), output("b"), output(""), output("c", finished=True), usage=True)
+    assert parts[-1] == "[DONE]"
+    first, second, last, usage = map(json.loads, parts[:-1])
+    assert [part["choices"][0]["text"] for part in (first, second, last)] == ["a", "bc", ""]
+    assert last["choices"][0]["finish_reason"] == "length"
+    assert usage["usage"]["completion_tokens"] == 3
+
+
+def test_text_before_an_engine_failure_is_sent():
+    first, second, error = map(
+        json.loads, streamed(output("a"), output("b"), RuntimeError("broken"))
+    )
+    assert [part["choices"][0]["text"] for part in (first, second)] == ["a", "b"]
+    assert error["error"]["code"] == "engine_failed"
+
+
+def test_nothing_is_sent_after_a_disconnect():
+    parts = streamed(output("a"), output("b"), _Disconnected(), output("c"))
+    assert [json.loads(part)["choices"][0]["text"] for part in parts] == ["a"]
+
+
+def test_outbox_wakes_the_loop_once_and_keeps_the_order():
+    calls = []
+    outbox = _Outbox(SimpleNamespace(call_soon_threadsafe=calls.append))
+    queues = [asyncio.Queue(), asyncio.Queue()]
+    for number in range(6):
+        outbox.put(queues[number % 2], number)
+    assert len(calls) == 1
+    calls[0]()
+    assert [[q.get_nowait() for _ in range(3)] for q in queues] == [[0, 2, 4], [1, 3, 5]]
+    outbox.put(queues[0], 6)
+    assert len(calls) == 2
+
+
 BAD_FIELDS = [
     ({"n": 2}, "unsupported_parameter"),
     ({"n": True}, "unsupported_parameter"),
@@ -374,7 +468,7 @@ def test_request_larger_than_the_pool(tiny_checkpoint, stream):
 def test_stats_and_health(server):
     status, stats = server.json("/stats")
     assert status == 200
-    assert set(stats) == STATS_KEYS
+    assert set(stats) == STATS_KEYS | {"shared_requests", "shared_tokens"}
     assert server.json("/health") == (200, {"status": "ok"})
 
 
@@ -402,6 +496,23 @@ def test_disconnect_releases_running_and_queued_requests(tiny_checkpoint, never_
         if stream:
             response.close()
         running.close()
+        server.wait_for_stats(num_running=0, num_waiting=0, active_blocks=0)
+
+
+def test_one_client_that_leaves_does_not_disturb_the_others(tiny_checkpoint, never_stop):
+    body = {"prompt": PROMPT, "max_tokens": 400, "temperature": 0, "stream": True}
+    with serve(tiny_checkpoint, max_num_seqs=1) as server, ThreadPoolExecutor(3) as pool:
+        leaving = server.open_request(body | {"max_tokens": 4000})
+        response = leaving.getresponse()
+        assert response.readline().startswith(b"data: ")
+        others = [pool.submit(server.request, "/v1/completions", body) for _ in range(3)]
+        server.wait_for_stats(shared_requests=3, num_running=1)
+        response.close()
+        leaving.close()
+
+        for other in others:
+            parts = [json.loads(part) for part in events(other.result(TIMEOUT)[2])[:-1]]
+            assert "".join(part["choices"][0]["text"] for part in parts).split() == ["7"] * 400
         server.wait_for_stats(num_running=0, num_waiting=0, active_blocks=0)
 
 
@@ -436,7 +547,7 @@ def test_engine_failure(tiny_checkpoint, monkeypatch):
         status, _, text = server.request("/v1/completions", body)
         parts = [json.loads(part) for part in events(text)]
         assert status == 200
-        assert len(parts) == 4
+        assert "".join(part["choices"][0]["text"] for part in parts[:-1]) == "7 7 7"
         assert parts[-1]["error"]["code"] == "engine_failed"
 
         for path, payload in (("/health", None), ("/v1/completions", {"prompt": PROMPT})):
@@ -505,6 +616,8 @@ def test_flags():
     assert parse_args(["--model", "p", "--reply-caching"])[0].enable_reply_caching
     assert config.enable_cuda_graphs
     assert not parse_args(["--model", "p", "--no-cuda-graphs"])[0].enable_cuda_graphs
+    assert config.enable_shared_replies
+    assert not parse_args(["--model", "p", "--no-shared-replies"])[0].enable_shared_replies
 
 
 @pytest.mark.parametrize(

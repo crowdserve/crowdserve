@@ -30,6 +30,7 @@ def make_engine(
     max_model_len=4096,
     num_blocks=256,
     reply_caching=False,
+    shared_replies=True,
 ) -> LLMEngine:
     config = EngineConfig(
         model_path=str(tiny_checkpoint),
@@ -39,6 +40,7 @@ def make_engine(
         max_model_len=max_model_len,
         enable_prefix_caching=caching,
         enable_reply_caching=reply_caching,
+        enable_shared_replies=shared_replies,
     )
     return LLMEngine(config, tokenizer=IdTokenizer())
 

@@ -21,6 +21,7 @@ class EngineConfig:
     enable_prefix_caching: bool = True
     enable_reply_caching: bool = False
     enable_cuda_graphs: bool = True
+    enable_shared_replies: bool = True
 
     seed: int = 0
 
