@@ -217,52 +217,70 @@ def attention(kernel: str) -> Iterator[None]:
         kernels.triton = installed
 
 
+def sweep_run(
+    engine: LLMEngine,
+    tokenizer,
+    options: Options,
+    token_range: tuple[int, int],
+    concurrency: int,
+    lengths: tuple[int, ...],
+) -> list[dict]:
+    def run(seed: int) -> dict:
+        rng = random.Random(f"{seed} {concurrency}")
+        new_prompt = prompt_maker(tokenizer, rng, token_range)
+        clients = [
+            [
+                new_prompt(lengths[(client + number) % len(lengths)])
+                for number in range(options.requests_per_client)
+            ]
+            for client in range(concurrency)
+        ]
+        return measure(run_clients(engine, clients, options.output_tokens))
+
+    return repeat(options, run)
+
+
+def sweep_points(
+    make_engine: MakeEngine,
+    tokenizer,
+    options: Options,
+    token_range: tuple[int, int],
+    kernel: str,
+) -> list[dict]:
+    points = []
+    with attention(kernel), fresh_engine(make_engine) as engine:
+        for concurrency in options.concurrency:
+            runs = sweep_run(
+                engine, tokenizer, options, token_range, concurrency, (options.prompt_tokens,)
+            )
+            speed = summarize(runs)
+            points.append(
+                {"attention": kernel, "concurrency": concurrency, "summary": speed, "runs": runs}
+            )
+            print(
+                f"sweep, {kernel} attention, {concurrency} clients: "
+                f"TTFT {cell(speed, 'ttft_p50_seconds', 1000, 2)} ms, "
+                f"TPOT {cell(speed, 'tpot_p50_seconds', 1000, 2)} ms, "
+                f"{cell(speed, 'output_tokens_per_second')} tokens/s",
+                flush=True,
+            )
+    return points
+
+
 def sweep(
     make_engine: MakeEngine, tokenizer, options: Options, token_range: tuple[int, int], cuda: bool
 ) -> dict:
     if cuda and not kernels.triton_available():
         raise RuntimeError("the sweep compares Triton with reference attention: install Triton")
     results: dict = {"sweep": []}
-
-    def sweep_run(engine: LLMEngine, concurrency: int, lengths: tuple[int, ...]):
-        def run(seed: int) -> dict:
-            rng = random.Random(f"{seed} {concurrency}")
-            new_prompt = prompt_maker(tokenizer, rng, token_range)
-            clients = [
-                [
-                    new_prompt(lengths[(client + number) % len(lengths)])
-                    for number in range(options.requests_per_client)
-                ]
-                for client in range(concurrency)
-            ]
-            return measure(run_clients(engine, clients, options.output_tokens))
-
-        return repeat(options, run)
-
     for kernel in ("triton", "reference") if cuda else ("reference",):
-        with attention(kernel), fresh_engine(make_engine) as engine:
-            for concurrency in options.concurrency:
-                runs = sweep_run(engine, concurrency, (options.prompt_tokens,))
-                results["sweep"].append(
-                    {
-                        "attention": kernel,
-                        "concurrency": concurrency,
-                        "summary": summarize(runs),
-                        "runs": runs,
-                    }
-                )
-                speed = results["sweep"][-1]["summary"]
-                print(
-                    f"sweep, {kernel} attention, {concurrency} clients: "
-                    f"TTFT {cell(speed, 'ttft_p50_seconds', 1000, 2)} ms, "
-                    f"TPOT {cell(speed, 'tpot_p50_seconds', 1000, 2)} ms, "
-                    f"{cell(speed, 'output_tokens_per_second')} tokens/s",
-                    flush=True,
-                )
+        results["sweep"] += sweep_points(make_engine, tokenizer, options, token_range, kernel)
 
     with fresh_engine(make_engine) as engine:
         lengths = (options.prompt_tokens, options.long_prompt_tokens)
-        runs = sweep_run(engine, options.mixed_concurrency, lengths)
+        runs = sweep_run(
+            engine, tokenizer, options, token_range, options.mixed_concurrency, lengths
+        )
     summary = summarize(runs)
     ratio = summary["token_gap_p99_seconds"]["median"] / summary["token_gap_p50_seconds"]["median"]
     results["mixed"] = {
@@ -449,6 +467,7 @@ def heading(title: str, env: dict, options: dict) -> list[str]:
         "",
         f"- Commit: `{env['commit']}`",
         f"- GPU: {env['gpu']}, driver {env['driver']}, CUDA {env['cuda']} (device `{env['device']}`)",
+        f"- CPU: {env['cpu']}",
         f"- PyTorch {env['pytorch']}, Triton {env['triton']}, dtype `{env['config']['dtype']}`",
         (
             f"- Runs: {options['warmup_runs']} warm-ups, {options['runs']} measured, "

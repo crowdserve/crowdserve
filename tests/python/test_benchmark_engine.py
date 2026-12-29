@@ -215,7 +215,7 @@ def test_step_benchmark_leaves_the_engine_unchanged(step_script, tiny_checkpoint
         assert entry["overhead_share"] is None
         assert len(entry["profile"]["operations"]) == 3
 
-    env = {"commit": "c", "gpu": None, "driver": None, "cuda": None, "device": "cpu"}
+    env = {"commit": "c", "gpu": None, "driver": None, "cuda": None, "device": "cpu", "cpu": "x"}
     env |= {"pytorch": "2", "triton": None, "config": {"dtype": "float32"}}
     results = {"environment": env, "options": vars(options), "steps": entries}
     text = step_script.report(results)

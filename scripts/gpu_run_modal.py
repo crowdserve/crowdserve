@@ -2,11 +2,14 @@
 
 python -m modal run --detach scripts/gpu_run_modal.py
 python -m modal run --detach scripts/gpu_run_modal.py --only step,sweep,prefix
+python -m modal run --detach scripts/gpu_run_modal.py --only change,step
 python -m modal run scripts/gpu_run_modal.py --download-only
 """
 
+import io
 import subprocess
 import sys
+import tarfile
 import time
 from pathlib import Path, PurePosixPath
 
@@ -18,6 +21,8 @@ WEIGHTS = "/weights"
 RESULTS = "/results"
 HOUR = 3600
 LOG_FOLDER = "gpu-run-logs"
+BEFORE = "/before"
+VERSIONS = "/versions"
 
 results = modal.Volume.from_name("servellm-gpu-results", create_if_missing=True)
 image = (
@@ -42,6 +47,7 @@ BENCHMARKS = {
     "sweep": "benchmarks/benchmark_engine.py --parts sweep hugging-face",
     "prefix": "benchmarks/benchmark_engine.py --parts prefix-cache runtime",
 }
+CHANGE = "change"
 
 
 def run_logged(command: str, folder: Path, name: str, commit: str) -> int:
@@ -61,6 +67,19 @@ def run_logged(command: str, folder: Path, name: str, commit: str) -> int:
     return code
 
 
+def change_command(before_commit: str, archive: bytes) -> str:
+    with tarfile.open(fileobj=io.BytesIO(archive)) as files:
+        files.extractall(BEFORE, filter="data")
+    install = "pip install --quiet --no-deps --target"
+    return (
+        f"pip uninstall --quiet --yes servellm; {install} {VERSIONS}/before {BEFORE}; "
+        f"{install} {VERSIONS}/after {REPO}; export PYTHONPATH={VERSIONS}/after; "
+        f"python benchmarks/benchmark_engine.py --parts hugging-face --model {WEIGHTS}; "
+        f"python benchmarks/benchmark_change.py --before {VERSIONS}/before "
+        f"--after {VERSIONS}/after --before-commit {before_commit}"
+    )
+
+
 @app.function(gpu="A10", cpu=8, memory=24576, timeout=3 * HOUR, volumes={RESULTS: results})
 def run_tests(run: str, commit: str) -> int:
     check = "import torch; assert torch.cuda.is_available(), 'CUDA is not available'"
@@ -69,20 +88,23 @@ def run_tests(run: str, commit: str) -> int:
 
 
 @app.function(gpu="A10", cpu=8, memory=24576, timeout=4 * HOUR, volumes={RESULTS: results})
-def run_benchmark(name: str, run: str, commit: str) -> int:
+def run_benchmark(name: str, run: str, commit: str, before: tuple[str, bytes] | None) -> int:
     folder = Path(RESULTS) / run
+    benchmark = change_command(*before) if name == CHANGE else f"python {BENCHMARKS[name]}"
     command = (
-        f"rm -rf benchmarks/results; python {BENCHMARKS[name]} --model {WEIGHTS}; "
+        f"rm -rf benchmarks/results; {benchmark} --model {WEIGHTS}; "
         f"cp benchmarks/results/* {folder}/"
     )
     return run_logged(command, folder, name, commit)
 
 
 @app.function(timeout=8 * HOUR)
-def run_everything(run: str, commit: str, benchmarks: list[str]) -> dict[str, int]:
+def run_everything(
+    run: str, commit: str, benchmarks: list[str], before: tuple[str, bytes] | None
+) -> dict[str, int]:
     codes = {"tests": run_tests.remote(run, commit)}
     if codes["tests"] == 0:
-        calls = {name: run_benchmark.spawn(name, run, commit) for name in benchmarks}
+        calls = {name: run_benchmark.spawn(name, run, commit, before) for name in benchmarks}
         codes |= {name: call.get() for name, call in calls.items()}
     print(f"exit codes: {codes}")
     return codes
@@ -105,21 +127,34 @@ def save_results() -> Path | None:
     return target
 
 
+def git(*arguments: str) -> bytes:
+    command = ["git", "-C", str(LOCAL_REPO), *arguments]
+    return subprocess.run(command, capture_output=True, check=True).stdout
+
+
+def code_before(reference: str) -> tuple[str, bytes]:
+    commit = git("merge-base", "HEAD", reference).decode().strip()
+    if commit == git("rev-parse", "HEAD").decode().strip():
+        sys.exit(f"nothing to compare: this branch has no commits after {reference}")
+    return commit[:7], git("archive", "--format=tar", commit)
+
+
 @app.local_entrypoint()
-def main(download_only: bool = False, only: str = "") -> None:
+def main(download_only: bool = False, only: str = "", before: str = "origin/main") -> None:
     if download_only:
         save_results()
         return
 
     benchmarks = only.split(",") if only else list(BENCHMARKS)
-    unknown = [name for name in benchmarks if name not in BENCHMARKS]
+    choices = [*BENCHMARKS, CHANGE]
+    unknown = [name for name in benchmarks if name not in choices]
     if unknown:
-        sys.exit(f"unknown benchmark {', '.join(unknown)}; choose from {', '.join(BENCHMARKS)}")
+        sys.exit(f"unknown benchmark {', '.join(unknown)}; choose from {', '.join(choices)}")
+    old = code_before(before) if CHANGE in benchmarks else None
 
-    git = ["git", "-C", str(LOCAL_REPO), "rev-parse", "--short", "HEAD"]
-    commit = subprocess.run(git, capture_output=True, text=True, check=True).stdout.strip()
+    commit = git("rev-parse", "--short", "HEAD").decode().strip()
     run = f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{commit}"
-    codes = run_everything.remote(run, commit, benchmarks)
+    codes = run_everything.remote(run, commit, benchmarks, old)
     save_results()
 
     for name, code in codes.items():

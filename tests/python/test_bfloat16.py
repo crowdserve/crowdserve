@@ -4,12 +4,13 @@ import pytest
 import torch
 from test_engine import concurrent_prompts
 from test_generation import IdTokenizer
+from torch.utils._python_dispatch import TorchDispatchMode
 from transformers import AutoModelForCausalLM
 
 import servellm.engine as engine_module
 from servellm.config import EngineConfig
 from servellm.engine import LLMEngine, generate
-from servellm.model.llama import RotaryEmbedding
+from servellm.model.llama import RMSNorm, RotaryEmbedding
 from servellm.model.loader import load_model
 from servellm.sampling import SamplingParams
 
@@ -25,6 +26,41 @@ def test_rotary_frequencies_keep_full_precision():
     assert converted.inv_freq.dtype == torch.float32
     for a, b in zip(exact(positions), converted(positions), strict=True):
         assert torch.equal(a, b)
+
+
+class Recorder(TorchDispatchMode):
+    def __init__(self):
+        super().__init__()
+        self.operations = []
+
+    def __torch_dispatch__(self, operation, types, args=(), kwargs=None):
+        self.operations.append(str(operation))
+        return operation(*args, **(kwargs or {}))
+
+
+def check_norm(device, dtype):
+    generator = torch.Generator().manual_seed(0)
+    norm = RMSNorm(64, eps=1e-2).to(device, dtype)
+    norm.weight.data = torch.rand(64, generator=generator).to(device, dtype)
+    x = (torch.randn(5, 64, generator=generator) * 0.1).to(device, dtype)
+    exact = x.double()
+    exact = norm.weight.double() * exact / (exact.pow(2).mean(-1, keepdim=True) + 1e-2).sqrt()
+    with torch.no_grad(), Recorder() as recorder:
+        result = norm(x)
+    assert result.dtype == dtype
+    assert torch.allclose(result.double(), exact, rtol=4 * torch.finfo(dtype).eps, atol=0)
+    return recorder.operations
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_norm_matches_its_formula(dtype):
+    check_norm("cpu", dtype)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_norm_is_one_operation_on_cuda(dtype):
+    assert check_norm("cuda", dtype) == ["aten._fused_rms_norm.default"]
 
 
 @pytest.mark.parametrize("cached", [False, True])

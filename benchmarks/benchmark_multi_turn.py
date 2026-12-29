@@ -313,6 +313,17 @@ def command_output(*command: str) -> str | None:
         return None
 
 
+def cpu_name(path: Path = Path("/proc/cpuinfo")) -> str:
+    fields: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
+        key, _, value = line.partition(":")
+        fields.setdefault(key.strip(), value.strip())
+    name = fields.get("model name", "unknown")
+    if name == "unknown" and "vendor_id" in fields:
+        return f"{fields['vendor_id']} family {fields['cpu family']} model {fields['model']}"
+    return name
+
+
 def environment(config: EngineConfig) -> dict:
     cuda = config.device == "cuda"
     return {
@@ -328,6 +339,7 @@ def environment(config: EngineConfig) -> dict:
         if cuda
         else None,
         "cuda": torch.version.cuda if cuda else None,
+        "cpu": cpu_name(),
         "pytorch": torch.__version__,
         "triton": triton.__version__ if triton_available() else None,
         "python": platform.python_version(),

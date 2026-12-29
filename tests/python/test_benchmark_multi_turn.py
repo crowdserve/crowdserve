@@ -128,3 +128,12 @@ def test_reply_that_encodes_differently_gives_the_same_output(tiny_checkpoint):
 
     assert outputs[0] == outputs[1]
     assert reused == [16, 32]
+
+
+def test_cpu_name(script, tmp_path):
+    path = tmp_path / "cpuinfo"
+    assert script.cpu_name(path) == "unknown"
+    path.write_text("model\t\t: 85\nmodel name\t: Some CPU\n\nmodel name\t: Some CPU\n")
+    assert script.cpu_name(path) == "Some CPU"
+    path.write_text("vendor_id\t: V\ncpu family\t: 6\nmodel\t\t: 85\nmodel name\t: unknown\n")
+    assert script.cpu_name(path) == "V family 6 model 85"
