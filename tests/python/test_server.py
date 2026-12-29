@@ -503,6 +503,8 @@ def test_flags():
     assert not config.enable_prefix_caching
     assert not config.enable_reply_caching
     assert parse_args(["--model", "p", "--reply-caching"])[0].enable_reply_caching
+    assert config.enable_cuda_graphs
+    assert not parse_args(["--model", "p", "--no-cuda-graphs"])[0].enable_cuda_graphs
 
 
 @pytest.mark.parametrize(

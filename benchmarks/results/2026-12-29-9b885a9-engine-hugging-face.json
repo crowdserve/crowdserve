@@ -1,0 +1,160 @@
+{
+  "environment": {
+    "commit": "9b885a9",
+    "date": "2026-12-29",
+    "device": "cuda",
+    "gpu": "NVIDIA A10",
+    "driver": "620.70.10",
+    "cuda": "13.2",
+    "cpu": "GenuineIntel family 6 model 106",
+    "pytorch": "2.16.0+cu132",
+    "triton": "3.9.0",
+    "python": "3.11.12",
+    "platform": "Linux-4.19.0-gvisor-x86_64-with-glibc2.36",
+    "config": {
+      "model_id": "Qwen/Qwen2.5-0.5B-Instruct",
+      "revision": "main",
+      "device": "cuda",
+      "dtype": "bfloat16",
+      "max_model_len": 4096,
+      "block_size": 16,
+      "gpu_memory_fraction": 0.85,
+      "num_blocks": null,
+      "max_num_batched_tokens": 4096,
+      "max_num_seqs": 64,
+      "enable_prefix_caching": true,
+      "enable_reply_caching": false,
+      "enable_cuda_graphs": true,
+      "seed": 0
+    }
+  },
+  "options": {
+    "warmup_runs": 3,
+    "runs": 5,
+    "seed": 0,
+    "concurrency": [
+      1,
+      8,
+      32,
+      64
+    ],
+    "requests_per_client": 4,
+    "prompt_tokens": 512,
+    "output_tokens": 128,
+    "mixed_concurrency": 32,
+    "long_prompt_tokens": 2048,
+    "prefix_tokens": 1024,
+    "own_tokens": 64,
+    "prefix_output_tokens": 16,
+    "prefix_requests": 16,
+    "pressure_requests": 128,
+    "pressure_blocks": 512,
+    "concurrent_requests": 32
+  },
+  "hugging_face": [
+    {
+      "batch": 1,
+      "summary": {
+        "output_tokens_per_second": {
+          "median": 57.29962074513601,
+          "p90": 57.815607188016486
+        }
+      },
+      "runs": [
+        {
+          "output_tokens_per_second": 57.815607188016486
+        },
+        {
+          "output_tokens_per_second": 57.08587107012239
+        },
+        {
+          "output_tokens_per_second": 57.41282325903272
+        },
+        {
+          "output_tokens_per_second": 57.29962074513601
+        },
+        {
+          "output_tokens_per_second": 54.79272043350614
+        }
+      ]
+    },
+    {
+      "batch": 8,
+      "summary": {
+        "output_tokens_per_second": {
+          "median": 437.8418290004684,
+          "p90": 441.99425695452817
+        }
+      },
+      "runs": [
+        {
+          "output_tokens_per_second": 439.08339305792924
+        },
+        {
+          "output_tokens_per_second": 431.46076875144274
+        },
+        {
+          "output_tokens_per_second": 434.0151320274334
+        },
+        {
+          "output_tokens_per_second": 437.8418290004684
+        },
+        {
+          "output_tokens_per_second": 441.99425695452817
+        }
+      ]
+    },
+    {
+      "batch": 32,
+      "summary": {
+        "output_tokens_per_second": {
+          "median": 1544.3780354013104,
+          "p90": 1561.4626295932237
+        }
+      },
+      "runs": [
+        {
+          "output_tokens_per_second": 1472.590258146093
+        },
+        {
+          "output_tokens_per_second": 1544.3780354013104
+        },
+        {
+          "output_tokens_per_second": 1556.6481321014976
+        },
+        {
+          "output_tokens_per_second": 1561.4626295932237
+        },
+        {
+          "output_tokens_per_second": 1490.276987054026
+        }
+      ]
+    },
+    {
+      "batch": 64,
+      "summary": {
+        "output_tokens_per_second": {
+          "median": 2672.862720051534,
+          "p90": 2679.6403959878544
+        }
+      },
+      "runs": [
+        {
+          "output_tokens_per_second": 2679.6403959878544
+        },
+        {
+          "output_tokens_per_second": 2673.7337653905583
+        },
+        {
+          "output_tokens_per_second": 2672.862720051534
+        },
+        {
+          "output_tokens_per_second": 2672.040941220059
+        },
+        {
+          "output_tokens_per_second": 2665.5345294657486
+        }
+      ]
+    }
+  ]
+}

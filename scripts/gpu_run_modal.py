@@ -3,6 +3,7 @@
 python -m modal run --detach scripts/gpu_run_modal.py
 python -m modal run --detach scripts/gpu_run_modal.py --only step,sweep,prefix
 python -m modal run --detach scripts/gpu_run_modal.py --only change,step
+python -m modal run --detach scripts/gpu_run_modal.py --only mixed
 python -m modal run scripts/gpu_run_modal.py --download-only
 """
 
@@ -45,6 +46,7 @@ BENCHMARKS = {
     "router": "benchmarks/benchmark_router.py",
     "step": "benchmarks/benchmark_step.py",
     "sweep": "benchmarks/benchmark_engine.py --parts sweep hugging-face",
+    "mixed": "benchmarks/benchmark_engine.py --parts mixed",
     "prefix": "benchmarks/benchmark_engine.py --parts prefix-cache runtime",
 }
 CHANGE = "change"

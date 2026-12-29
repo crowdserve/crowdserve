@@ -27,7 +27,7 @@ from servellm.reference import allocator as python_allocator
 from servellm.reference import prefix_cache as python_prefix_cache
 from servellm.sampling import SamplingParams
 
-PARTS = ("sweep", "hugging-face", "prefix-cache", "runtime")
+PARTS = ("sweep", "mixed", "hugging-face", "prefix-cache", "runtime")
 COUNTERS = ("prefix_cache_queries", "prefix_cache_hits", "reused_tokens", "num_evictions")
 COUNTERS += ("num_preemptions",)
 
@@ -196,6 +196,7 @@ def fresh_engine(make_engine: MakeEngine, **changes) -> Iterator[LLMEngine]:
     try:
         yield engine
     finally:
+        engine.decode_graphs = None
         engine.kv_cache = None
         release_gpu_memory()
 
@@ -275,7 +276,12 @@ def sweep(
     results: dict = {"sweep": []}
     for kernel in ("triton", "reference") if cuda else ("reference",):
         results["sweep"] += sweep_points(make_engine, tokenizer, options, token_range, kernel)
+    return results
 
+
+def mixed_prompts(
+    make_engine: MakeEngine, tokenizer, options: Options, token_range: tuple[int, int]
+) -> dict:
     with fresh_engine(make_engine) as engine:
         lengths = (options.prompt_tokens, options.long_prompt_tokens)
         runs = sweep_run(
@@ -283,15 +289,15 @@ def sweep(
         )
     summary = summarize(runs)
     ratio = summary["token_gap_p99_seconds"]["median"] / summary["token_gap_p50_seconds"]["median"]
-    results["mixed"] = {
+    results = {
         "concurrency": options.mixed_concurrency,
         "p99_gap_over_median": ratio,
         "asks_for_chunked_prefill": ratio > 2,
         "summary": summary,
         "runs": runs,
     }
-    print("sweep, mixed prompt lengths: done", flush=True)
-    return results
+    print("mixed prompt lengths: done", flush=True)
+    return {"mixed": results}
 
 
 def hugging_face(
@@ -504,10 +510,13 @@ def report(results: dict) -> str:
             rows.append([*row, cell(summary, "output_tokens_per_second")])
         lines += table(columns, rows)
 
+    if "mixed" in results:
         mixed = results["mixed"]
         summary = mixed["summary"]
         answer = "yes" if mixed["asks_for_chunked_prefill"] else "no"
         lines += [
+            "## Mixed prompt lengths",
+            "",
             (
                 f"Mixed prompts ({options['prompt_tokens']} and {options['long_prompt_tokens']} "
                 f"tokens, {mixed['concurrency']} clients): token gap median "
@@ -644,11 +653,13 @@ def main(argv: list[str] | None = None) -> None:
     if "hugging-face" in args.parts:
         results |= hugging_face(args.model, config, tokenizer, options, token_range)
         release_gpu_memory()
-    if "sweep" in args.parts or "prefix-cache" in args.parts:
+    if {"sweep", "mixed", "prefix-cache"} & set(args.parts):
         make_engine = engine_maker(config, load_model(config))
         if "sweep" in args.parts:
             cuda = config.device == "cuda"
             results |= sweep(make_engine, tokenizer, options, token_range, cuda)
+        if "mixed" in args.parts:
+            results |= mixed_prompts(make_engine, tokenizer, options, token_range)
         if "prefix-cache" in args.parts:
             results |= prefix_cache(make_engine, tokenizer, options, token_range)
 

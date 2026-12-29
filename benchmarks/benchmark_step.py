@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import statistics
 import tempfile
@@ -91,17 +92,24 @@ def timed_parts(engine: LLMEngine) -> Iterator[dict[str, float]]:
     runtime, model = engine.runtime, engine.model
     original_inputs, original_sample = engine_module.to_model_inputs, engine_module.sample_batch
 
-    def timed_model(*args, **kwargs):
-        began = time.perf_counter()
-        logits = model(*args, **kwargs)
-        launched = time.perf_counter()
-        synchronize()
-        seconds["launching the model"] += launched - began
-        seconds["waiting for the GPU"] += time.perf_counter() - launched
-        return logits
+    def launching(function: Callable) -> Callable:
+        def wrapper(*args, **kwargs):
+            began = time.perf_counter()
+            logits = function(*args, **kwargs)
+            launched = time.perf_counter()
+            synchronize()
+            seconds["launching the model"] += launched - began
+            seconds["waiting for the GPU"] += time.perf_counter() - launched
+            return logits
+
+        return wrapper
 
     engine.runtime = TimedRuntime(runtime, timed)
-    engine.model = timed_model
+    engine.model = launching(model)
+    graphs = engine.decode_graphs
+    if graphs is not None:
+        graphs.load = timed("building and copying inputs", graphs.load)
+        graphs.replay = launching(graphs.replay)
     engine._advance = timed("detokenizing and stop checks", engine._advance)
     engine_module.to_model_inputs = timed("building and copying inputs", original_inputs)
     engine_module.sample_batch = timed("sampling", original_sample)
@@ -110,6 +118,8 @@ def timed_parts(engine: LLMEngine) -> Iterator[dict[str, float]]:
     finally:
         engine.runtime, engine.model = runtime, model
         del engine._advance
+        if graphs is not None:
+            del graphs.load, graphs.replay
         engine_module.to_model_inputs = original_inputs
         engine_module.sample_batch = original_sample
 
@@ -196,24 +206,26 @@ def profile_steps(engine: LLMEngine, requests: int, options: Options) -> dict:
 def benchmark(engine: LLMEngine, tokenizer, options: Options, token_range: tuple[int, int]) -> list:
     results = []
     first_profiled = (options.steps - options.profiled_steps) // 2
+    makers = {
+        concurrency: prompt_maker(
+            tokenizer, random.Random(f"{options.seed} {concurrency}"), token_range
+        )
+        for concurrency in options.concurrency
+    }
+
+    def decoding_requests(concurrency: int, steps: int):
+        prompts = [makers[concurrency](options.prompt_tokens) for _ in range(concurrency)]
+        return decoding(engine, prompts, steps)
 
     for concurrency in options.concurrency:
-        rng = random.Random(f"{options.seed} {concurrency}")
-        new_prompt = prompt_maker(tokenizer, rng, token_range)
-
-        def decode(steps: int, new_prompt=new_prompt, concurrency=concurrency):
-            prompts = [new_prompt(options.prompt_tokens) for _ in range(concurrency)]
-            return decoding(engine, prompts, steps)
-
-        with decode(first_profiled + options.profiled_steps):
-            timed_steps(engine, concurrency, first_profiled)
-            profile = profile_steps(engine, concurrency, options)
-
         steps, windows, splits = [], [], []
         for number in range(options.warmup_runs + options.runs):
-            with decode(options.steps):
+            with decoding_requests(concurrency, options.steps):
                 seconds = timed_steps(engine, concurrency, options.steps)
-            with decode(options.steps), timed_parts(engine) as parts:
+            with (
+                decoding_requests(concurrency, options.steps),
+                timed_parts(engine) as parts,
+            ):
                 split_total = sum(timed_steps(engine, concurrency, options.steps))
             if number < options.warmup_runs:
                 continue
@@ -226,7 +238,6 @@ def benchmark(engine: LLMEngine, tokenizer, options: Options, token_range: tuple
 
         split = summarize(splits)
         total = sum(split[name]["median"] for name in STEP_PARTS)
-        busy = profile["gpu_busy_seconds_per_step"]
         results.append(
             {
                 "concurrency": concurrency,
@@ -234,13 +245,28 @@ def benchmark(engine: LLMEngine, tokenizer, options: Options, token_range: tuple
                 "parts": split,
                 "shares": {name: split[name]["median"] / total for name in STEP_PARTS},
                 "synchronized_step_seconds": total,
-                "overhead_share": None if busy is None else 1 - busy / statistics.median(windows),
-                "profile": profile,
+                "profiled_step_seconds": statistics.median(windows),
                 "runs": {"steps": steps, "parts": splits},
             }
         )
-        print(f"{concurrency} requests: done", flush=True)
+        print(f"{concurrency} requests: timed", flush=True)
+
+    for entry in results:
+        concurrency = entry["concurrency"]
+        with decoding_requests(concurrency, first_profiled + options.profiled_steps):
+            timed_steps(engine, concurrency, first_profiled)
+            entry["profile"] = profile_steps(engine, concurrency, options)
+        busy = entry["profile"]["gpu_busy_seconds_per_step"]
+        step = entry["profiled_step_seconds"]
+        entry["overhead_share"] = None if busy is None else 1 - busy / step
+        print(f"{concurrency} requests: profiled", flush=True)
     return results
+
+
+def keep_profiler_loaded() -> None:
+    """PyTorch's own workaround: restarting CUPTI can crash a process that uses CUDA Graphs."""
+    os.environ["DISABLE_CUPTI_LAZY_REINIT"] = "1"
+    os.environ["TEARDOWN_CUPTI"] = "0"
 
 
 def parts_worth_a_change(entries: list[dict]) -> list[str]:
@@ -255,9 +281,31 @@ def parts_worth_a_change(entries: list[dict]) -> list[str]:
     ]
 
 
+def graphs_summary(engine: LLMEngine) -> dict | None:
+    graphs = engine.decode_graphs
+    if graphs is None:
+        return None
+    return {
+        "count": len(graphs.sizes),
+        "recording_seconds": graphs.recording_seconds,
+        "memory_bytes": graphs.memory_bytes,
+    }
+
+
 def report(results: dict) -> str:
     entries, options = results["steps"], results["options"]
     lines = heading("Time of one decode step", results["environment"], options)
+    graphs = results["graphs"]
+    if graphs is None:
+        lines += ["CUDA Graphs: off.", ""]
+    else:
+        lines += [
+            (
+                f"CUDA Graphs: on. Recording {graphs['count']} graphs took "
+                f"{graphs['recording_seconds']:.1f} s and {graphs['memory_bytes'] / 1e6:.0f} MB."
+            ),
+            "",
+        ]
     lines += [
         (
             f"{options['prompt_tokens']} prompt tokens, {options['steps']} steps per run that only "
@@ -320,14 +368,17 @@ def main(argv: list[str] | None = None) -> None:
     add_common_arguments(parser)
     args = parser.parse_args(argv)
 
+    keep_profiler_loaded()
     config = config_from(args)
     options = replace(DEFAULTS, warmup_runs=args.warmup_runs, runs=args.runs, seed=args.seed)
     tokenizer = Tokenizer(args.model)
     token_range = (1000, tokenizer.tokenizer.vocab_size)
     with fresh_engine(engine_maker(config, load_model(config))) as engine:
+        graphs = graphs_summary(engine)
         steps = benchmark(engine, tokenizer, options, token_range)
 
-    results = {"environment": environment(config), "options": asdict(options), "steps": steps}
+    results = {"environment": environment(config), "options": asdict(options)}
+    results |= {"graphs": graphs, "steps": steps}
     text = report(results)
     print(text)
     print(f"Saved {write_results(results, 'decode-step', text, RESULTS_DIR)}")

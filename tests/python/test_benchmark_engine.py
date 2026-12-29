@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from test_benchmark_multi_turn import ChatTokenizer
+from test_decode_graphs import use_stand_in_graphs
 from test_engine import make_engine
 
 import servellm.engine as engine_module
@@ -95,6 +96,7 @@ def test_sweep_prompts_are_all_different(script, make):
 
     options = small_options(script, runs=2)
     results = script.sweep(recording_engine, ChatTokenizer(), options, TOKENS, False)
+    results |= script.mixed_prompts(recording_engine, ChatTokenizer(), options, TOKENS)
 
     assert [entry["concurrency"] for entry in results["sweep"]] == [1, 3]
     assert len(seen) == len(set(seen)) == 2 * (2 + 6 + 4)
@@ -105,8 +107,8 @@ def test_sweep_prompts_are_all_different(script, make):
     assert mixed["asks_for_chunked_prefill"] == (mixed["p99_gap_over_median"] > 2)
 
 
-@pytest.mark.parametrize("part", ["sweep", "prefix_cache"])
-def test_only_one_kv_cache_exists_at_a_time(script, make, monkeypatch, part):
+@pytest.mark.parametrize(("part", "engines"), [("sweep", 2), ("mixed", 1), ("prefix_cache", 6)])
+def test_only_one_kv_cache_exists_at_a_time(script, make, monkeypatch, part, engines):
     caches = []
 
     def tracking_engine(**changes):
@@ -120,9 +122,11 @@ def test_only_one_kv_cache_exists_at_a_time(script, make, monkeypatch, part):
     arguments = (tracking_engine, ChatTokenizer(), small_options(script), TOKENS)
     if part == "sweep":
         script.sweep(*arguments, True)
+    elif part == "mixed":
+        script.mixed_prompts(*arguments)
     else:
         script.prefix_cache(*arguments)
-    assert len(caches) == (3 if part == "sweep" else 6)
+    assert len(caches) == engines
 
 
 def test_sweep_needs_triton_on_a_gpu(script, monkeypatch):
@@ -180,7 +184,13 @@ def test_command_writes_every_part(script, tiny_checkpoint, tmp_path, monkeypatc
     assert results["options"]["warmup_runs"] == 1
     speeds = {e["implementation"]: e["summary"] for e in results["runtime"]["implementations"]}
     assert set(speeds) == {"C++", "Python"}
-    for title in ("Concurrency sweep", "Hugging Face", "Prefix cache", "C++ and Python runtime"):
+    for title in (
+        "Concurrency sweep",
+        "Mixed prompt lengths",
+        "Hugging Face",
+        "Prefix cache",
+        "C++ and Python runtime",
+    ):
         assert f"## {title}" in text
     assert str(tiny_checkpoint) not in data.read_text() + text
 
@@ -196,8 +206,13 @@ def step_options(step_script, **changes):
     return step_script.Options(**(values | changes))
 
 
-def test_step_benchmark_leaves_the_engine_unchanged(step_script, tiny_checkpoint):
+@pytest.mark.parametrize("with_graphs", [False, True])
+def test_step_benchmark_leaves_the_engine_unchanged(
+    step_script, tiny_checkpoint, monkeypatch, with_graphs
+):
     engine = make_engine(tiny_checkpoint, max_num_seqs=8)
+    if with_graphs:
+        replayed = use_stand_in_graphs(engine, monkeypatch)
     before = (
         engine.runtime,
         engine.model,
@@ -215,6 +230,9 @@ def test_step_benchmark_leaves_the_engine_unchanged(step_script, tiny_checkpoint
     )
     assert before == after
     assert "_advance" not in vars(engine)
+    if with_graphs:
+        assert not {"load", "replay"} & set(vars(engine.decode_graphs))
+        assert set(replayed) == {1, 8}
     assert not engine.has_unfinished_requests()
     assert engine.stats()["active_blocks"] == 0
     assert [entry["concurrency"] for entry in entries] == [1, 8]
@@ -228,9 +246,12 @@ def test_step_benchmark_leaves_the_engine_unchanged(step_script, tiny_checkpoint
     env = {"commit": "c", "gpu": None, "driver": None, "cuda": None, "device": "cpu", "cpu": "x"}
     env |= {"pytorch": "2", "triton": None, "config": {"dtype": "float32"}}
     results = {"environment": env, "options": vars(options), "steps": entries}
+    results["graphs"] = step_script.graphs_summary(engine)
     text = step_script.report(results)
+    assert ("CUDA Graphs: on. Recording 4 graphs took" in text) == with_graphs
+    assert ("CUDA Graphs: off." in text) != with_graphs
     assert "| launching the model |" in text
-    assert "CUDA Graphs" not in text
+    assert "Asks for CUDA Graphs" not in text
 
     for entry, share in zip(entries, (0.9, 0.31), strict=True):
         entry["overhead_share"] = share

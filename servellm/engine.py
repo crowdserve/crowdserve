@@ -17,9 +17,16 @@ import torch
 
 from servellm import _runtime
 from servellm.config import EngineConfig
+from servellm.decode_graphs import DecodeGraphs, only_decodes
 from servellm.kernels.paged_attention import triton_available
 from servellm.model.loader import load_model
-from servellm.runtime import BLOCK_SIZE, allocate_kv_cache, compute_num_blocks, to_model_inputs
+from servellm.runtime import (
+    BLOCK_SIZE,
+    SchedulerOutput,
+    allocate_kv_cache,
+    compute_num_blocks,
+    to_model_inputs,
+)
 from servellm.sampling import SamplingParams, sample_batch
 
 if TYPE_CHECKING:
@@ -90,7 +97,7 @@ class LLMEngine:
             logger.warning("Triton is not installed: decoding uses the slower reference attention")
         self.num_blocks = compute_num_blocks(self.model, config)
         self.kv_cache = allocate_kv_cache(
-            _kv_layout(self.model), self.num_blocks, BLOCK_SIZE, self.device, parameter.dtype
+            _kv_layout(self.model), self.num_blocks + 1, BLOCK_SIZE, self.device, parameter.dtype
         )
 
         namespace_hash = _runtime.PrefixCache.namespace_hash(
@@ -109,6 +116,20 @@ class LLMEngine:
 
         self._requests: dict[int, _RequestState] = {}
         self._next_request_id = 0
+        self.decode_graphs = self._record_decode_graphs()
+
+    def _record_decode_graphs(self) -> DecodeGraphs | None:
+        wanted = self.config.enable_cuda_graphs
+        if not wanted or self.device.type != "cuda" or not triton_available():
+            return None
+        graphs = DecodeGraphs(self.model, self.kv_cache, self.config)
+        logger.info(
+            "Recorded %d decode graphs in %.1f s, using %.0f MB",
+            len(graphs.sizes),
+            graphs.recording_seconds,
+            graphs.memory_bytes / 1e6,
+        )
+        return graphs
 
     def add_request(self, prompt_token_ids: list[int], params: SamplingParams) -> int:
         """Queue a request; returns its id (increasing from 0)."""
@@ -134,6 +155,15 @@ class LLMEngine:
         )
         return request_id
 
+    def _forward(self, scheduled: SchedulerOutput) -> torch.Tensor:
+        if self.decode_graphs is not None and only_decodes(scheduled):
+            size = self.decode_graphs.load(scheduled)
+            return self.decode_graphs.replay(size)[: len(scheduled.request_ids)]
+
+        input_ids, positions, metadata = to_model_inputs(scheduled, self.device, BLOCK_SIZE)
+        with torch.no_grad():
+            return self.model(input_ids, positions, kv_cache=self.kv_cache, attn_metadata=metadata)
+
     def step(self) -> list[RequestOutput]:
         """Run one scheduler step and return one output per scheduled request."""
         scheduled = self.runtime.schedule()
@@ -141,11 +171,7 @@ class LLMEngine:
         if not request_ids:
             return []
 
-        input_ids, positions, metadata = to_model_inputs(scheduled, self.device, BLOCK_SIZE)
-        with torch.no_grad():
-            logits = self.model(
-                input_ids, positions, kv_cache=self.kv_cache, attn_metadata=metadata
-            )
+        logits = self._forward(scheduled)
 
         states = [self._requests[request_id] for request_id in request_ids]
         sampled = sample_batch(
