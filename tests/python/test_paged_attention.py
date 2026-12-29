@@ -75,6 +75,17 @@ def test_mixed_step_matches_reference(dtype):
     torch.testing.assert_close(actual.float(), expected, rtol=0, atol=atol)
 
 
+def test_queries_may_be_a_slice_of_a_larger_tensor():
+    q, key_cache, value_cache, metadata = to_cuda(
+        make_step([1] * 5, [40, 17, 1, 25, 30], 5, (14, 2), 64, torch.float32)
+    )
+    sliced = torch.cat((q, torch.full_like(q[:, :2], 9.0)), dim=1)[:, :14]
+    assert not sliced.is_contiguous()
+    expected = kernels.triton_paged_attention_decode(q, key_cache, value_cache, metadata, 0.125)
+    actual = kernels.triton_paged_attention_decode(sliced, key_cache, value_cache, metadata, 0.125)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
 @pytest.fixture
 def kernel_calls(monkeypatch):
     calls = []

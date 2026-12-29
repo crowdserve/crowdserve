@@ -40,6 +40,9 @@ if triton is not None:
         stride_vh,
         stride_vd,
         stride_bt,
+        stride_ot,
+        stride_oh,
+        stride_od,
         HEAD_DIM: tl.constexpr,
         SCALE: tl.constexpr,
         NUM_KV_GROUPS: tl.constexpr,
@@ -129,7 +132,7 @@ if triton is not None:
         output = acc / l_i
 
         tl.store(
-            OUTPUT + query_idx * stride_qt + head_idx * stride_qh + d * stride_qd,
+            OUTPUT + query_idx * stride_ot + head_idx * stride_oh + d * stride_od,
             output,
             mask=d < HEAD_DIM,
         )
@@ -250,6 +253,9 @@ def _launch_decode(
         value_cache.stride(2),
         value_cache.stride(3),
         metadata.block_tables.stride(0),
+        output.stride(0),
+        output.stride(1),
+        output.stride(2),
         head_dim,
         scale,
         num_heads // num_kv_heads,

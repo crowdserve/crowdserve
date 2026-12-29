@@ -31,30 +31,23 @@ class RotaryEmbedding(nn.Module):
         self.inv_freq = self._frequencies(self.inv_freq.device)
         return self
 
-    def forward(self, positions: torch.Tensor):
+    def forward(self, positions: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Cosine and signed sine per position, each [T, 1, head_dim], for `apply_rotary`."""
         positions = positions.to(device=self.inv_freq.device, dtype=torch.float32)
-        freqs = torch.outer(positions, self.inv_freq)
-        emb = torch.cat((freqs, freqs), dim=-1)
-        cos = emb.cos()[None, None, :, :]
-        sin = emb.sin()[None, None, :, :]
-        return cos, sin
+        angles = torch.outer(positions, self.inv_freq)
+        cos, sin = angles.cos(), angles.sin()
+        return torch.cat((cos, cos), dim=-1)[:, None, :], torch.cat((-sin, sin), dim=-1)[:, None, :]
 
 
-def rotate_half(x: torch.Tensor) -> torch.Tensor:
-    x1 = x[..., : x.shape[-1] // 2]
-    x2 = x[..., x.shape[-1] // 2 :]
-    return torch.cat((-x2, x1), dim=-1)
-
-
-def apply_rotary_pos_emb(
-    q: torch.Tensor,
-    k: torch.Tensor,
-    cos: torch.Tensor,
-    sin: torch.Tensor,
-):
-    q_rotated = (q * cos) + (rotate_half(q) * sin)
-    k_rotated = (k * cos) + (rotate_half(k) * sin)
-    return q_rotated.to(q.dtype), k_rotated.to(k.dtype)
+def apply_rotary(
+    q: torch.Tensor, k: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Rotate queries and keys, each [..., T, heads, head_dim], in one pass (D-058)."""
+    x = torch.cat((q, k), dim=-2)
+    half = x.shape[-1] // 2
+    swapped = torch.cat((x[..., half:], x[..., :half]), dim=-1)
+    rotated = torch.addcmul(x * cos, swapped, sin).to(x.dtype)
+    return rotated[..., : q.shape[-2], :], rotated[..., q.shape[-2] :, :]
 
 
 def causal_mask(num_queries: int, num_keys: int, device: torch.device) -> torch.Tensor | None:
@@ -90,12 +83,10 @@ class Attention(nn.Module):
 
         self.o_proj = nn.Linear(self.num_heads * self.head_dim, self.hidden_size, bias=False)
 
-        self.rotary_emb = RotaryEmbedding(self.head_dim, config.rope_theta)
-
     def forward(
         self,
         x: torch.Tensor,
-        positions: torch.Tensor,
+        rotary: tuple[torch.Tensor, torch.Tensor],
         key_cache: torch.Tensor | None = None,
         value_cache: torch.Tensor | None = None,
         cache_position: int = 0,
@@ -110,14 +101,7 @@ class Attention(nn.Module):
             k = self.k_proj(x).view(-1, self.num_kv_heads, self.head_dim)
             v = self.v_proj(x).view(-1, self.num_kv_heads, self.head_dim)
 
-            q = q.transpose(0, 1).unsqueeze(0)
-            k = k.transpose(0, 1).unsqueeze(0)
-
-            cos, sin = self.rotary_emb(positions)
-            q, k = apply_rotary_pos_emb(q, k, cos, sin)
-
-            q = q.squeeze(0).transpose(0, 1).contiguous()
-            k = k.squeeze(0).transpose(0, 1).contiguous()
+            q, k = apply_rotary(q, k, *rotary)
 
             write_kv(
                 key_cache,
@@ -144,12 +128,12 @@ class Attention(nn.Module):
         k = self.k_proj(x)
         v = self.v_proj(x)
 
-        q = q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)
-        k = k.view(batch_size, seq_len, self.num_kv_heads, self.head_dim).transpose(1, 2)
-        v = v.view(batch_size, seq_len, self.num_kv_heads, self.head_dim).transpose(1, 2)
+        q = q.view(batch_size, seq_len, self.num_heads, self.head_dim)
+        k = k.view(batch_size, seq_len, self.num_kv_heads, self.head_dim)
+        v = v.view(batch_size, seq_len, self.num_kv_heads, self.head_dim)
 
-        cos, sin = self.rotary_emb(positions)
-        q, k = apply_rotary_pos_emb(q, k, cos, sin)
+        q, k = apply_rotary(q, k, *rotary)
+        q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
 
         if key_cache is not None and value_cache is not None:
             key_cache[:, :, cache_position : cache_position + seq_len, :] = k
@@ -206,7 +190,7 @@ class TransformerBlock(nn.Module):
     def forward(
         self,
         x: torch.Tensor,
-        positions: torch.Tensor,
+        rotary: tuple[torch.Tensor, torch.Tensor],
         key_cache: torch.Tensor | None = None,
         value_cache: torch.Tensor | None = None,
         cache_position: int = 0,
@@ -217,7 +201,7 @@ class TransformerBlock(nn.Module):
         x = self.input_layernorm(x)
         x = self.self_attn(
             x,
-            positions,
+            rotary,
             key_cache,
             value_cache,
             cache_position,
@@ -243,6 +227,8 @@ class LlamaBackbone(nn.Module):
             [TransformerBlock(config) for _ in range(config.num_hidden_layers)]
         )
 
+        self.rotary_emb = RotaryEmbedding(self.layers[0].self_attn.head_dim, config.rope_theta)
+
         self.norm = RMSNorm(config.hidden_size, config.rms_norm_eps)
 
     def forward(
@@ -255,6 +241,7 @@ class LlamaBackbone(nn.Module):
     ) -> torch.Tensor:
 
         x = self.embed_tokens(input_ids)
+        rotary = self.rotary_emb(positions)
 
         if attn_metadata is None:
             x = x.unsqueeze(0)
@@ -264,18 +251,18 @@ class LlamaBackbone(nn.Module):
                 key_cache, value_cache = kv_cache[i]
                 x = layer(
                     x,
-                    positions,
+                    rotary,
                     key_cache=key_cache,
                     value_cache=value_cache,
                     attn_metadata=attn_metadata,
                 )
             elif kv_cache is None:
-                x = layer(x, positions)
+                x = layer(x, rotary)
             else:
                 key_cache, value_cache = kv_cache[i]
                 x = layer(
                     x,
-                    positions,
+                    rotary,
                     key_cache,
                     value_cache,
                     cache_position,

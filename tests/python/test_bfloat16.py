@@ -10,7 +10,7 @@ from transformers import AutoModelForCausalLM
 import servellm.engine as engine_module
 from servellm.config import EngineConfig
 from servellm.engine import LLMEngine, generate
-from servellm.model.llama import RMSNorm, RotaryEmbedding
+from servellm.model.llama import RMSNorm, RotaryEmbedding, apply_rotary
 from servellm.model.loader import load_model
 from servellm.sampling import SamplingParams
 
@@ -26,6 +26,25 @@ def test_rotary_frequencies_keep_full_precision():
     assert converted.inv_freq.dtype == torch.float32
     for a, b in zip(exact(positions), converted(positions), strict=True):
         assert torch.equal(a, b)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+@pytest.mark.parametrize("batch", [(), (2,)])
+def test_rotation_matches_complex_multiplication(dtype, batch):
+    generator = torch.Generator().manual_seed(0)
+    positions = torch.tensor([0, 1, 7, 4095])
+    rotary = RotaryEmbedding(16)
+    q = torch.randn(*batch, 4, 6, 16, generator=generator).to(dtype)
+    k = torch.randn(*batch, 4, 2, 16, generator=generator).to(dtype)
+    angles = (positions.float()[:, None] * rotary.inv_freq).double()[:, None, :]
+    turn = torch.polar(torch.ones_like(angles), angles)
+    for x, result in zip((q, k), apply_rotary(q, k, *rotary(positions)), strict=True):
+        first, second = x.double().chunk(2, dim=-1)
+        expected = torch.complex(first, second) * turn
+        expected = torch.cat((expected.real, expected.imag), dim=-1)
+        assert (result.dtype, result.shape) == (dtype, x.shape)
+        error = (result.double() - expected).abs().max().item()
+        assert error <= 8 * torch.finfo(dtype).eps
 
 
 class Recorder(TorchDispatchMode):
@@ -55,6 +74,15 @@ def check_norm(device, dtype):
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
 def test_norm_matches_its_formula(dtype):
     check_norm("cpu", dtype)
+
+
+def test_position_values_are_computed_once_per_step(tiny_checkpoint):
+    model = load(tiny_checkpoint, "float32")
+    with torch.no_grad(), Recorder() as recorder:
+        model(torch.arange(1000, 1005), torch.arange(5))
+    assert len(model.model.layers) == 2
+    assert recorder.operations.count("aten.cos.default") == 1
+    assert recorder.operations.count("aten.sin.default") == 1
 
 
 @pytest.mark.gpu
