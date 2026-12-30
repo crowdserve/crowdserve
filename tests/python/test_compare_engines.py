@@ -1,7 +1,9 @@
 import asyncio
 import json
+import os
 import random
 import sys
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 import pytest
@@ -41,6 +43,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(f"{len(piece):x}\\r\\n".encode() + piece + b"\\r\\n")
         self.wfile.write(b"0\\r\\n\\r\\n")
 
+ThreadingHTTPServer.request_queue_size = 100
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 """
 
@@ -76,6 +79,7 @@ def small_options(script, **changes):
     values = {"warmup_runs": 1, "runs": 2, "starts": 2, "concurrency": (1, 3)}
     values |= {"requests_per_client": 2, "prompt_tokens": 20, "output_tokens": 6}
     values |= {"shared_concurrency": 2, "prefix_tokens": 32, "own_tokens": 8}
+    values |= {"crowd_clients": 8, "crowd_questions": (1, 3, 8), "crowd_spread_seconds": 0.4}
     return script.Options(**(values | changes))
 
 
@@ -183,6 +187,149 @@ def test_http_part_gives_every_server_the_same_work(script, places, fake_servers
         points = [(point["name"], point["clients"]) for point in entry["points"]]
         assert points == [("sweep", 1), ("sweep", 3), ("shared", 2)]
         assert all(len(point["runs"]) == 2 for point in entry["points"])
+
+
+@pytest.fixture(scope="module")
+def client():
+    with pytest.MonkeyPatch.context() as patch:
+        patch.syspath_prepend(str(Path(__file__).parents[2] / "benchmarks"))
+        module = load("compare_client")
+        patch.setattr(module, "HEAD_START_SECONDS", 0.25)
+        yield module
+
+
+@pytest.fixture(scope="module")
+def pool(script, client):
+    with client.client_processes() as processes:
+        yield processes
+
+
+def test_crowd_metrics(script):
+    records = [
+        script.Record(1.0, 1.5, 3.0, 5, 5, "a"),
+        script.Record(1.0, 2.0, 5.0, 5, 5, "a"),
+        script.Record(2.0, 5.0, 6.0, 5, 5, "a"),
+        script.Record(2.0, 9.0, 9.0, 5, 5, ""),
+    ]
+    assert script.measure_crowd(records) == {
+        "all_complete_seconds": 8.0,
+        "ttft_p50_seconds": 1.0,
+        "ttft_p99_seconds": 3.0,
+        "reply_p50_seconds": 4.0,
+        "replies_without_text": 1,
+    }
+
+
+def test_crowd_asks_new_questions_in_every_run(script):
+    numbers = iter(range(1000))
+    options = small_options(script, warmup_runs=3)
+    workloads = script.crowd_workloads(lambda count: f"{count} {next(numbers)}", options)
+    kinds = [(workload["questions"], workload["spread_seconds"]) for workload in workloads]
+    assert kinds == [(1, 0.0), (3, 0.0), (8, 0.0), (1, 0.4)]
+    seen = set()
+    for workload in workloads:
+        assert len(workload["runs"]) == 1 + 2
+        for run in workload["runs"]:
+            questions = {prompt for _, prompt in run}
+            assert (len(run), len(questions)) == (8, workload["questions"])
+            assert not questions & seen
+            seen |= questions
+    delays = [delay for delay, _ in workloads[-1]["runs"][0]]
+    assert delays == pytest.approx([0.05 * i for i in range(8)])
+
+
+def test_clients_in_several_processes(client, pool):
+    prompts = ["first question", "second question"] * 8
+    with client.stand_in_server(7) as port:
+        together = client.run_crowd(pool, port, [(0.0, prompt) for prompt in prompts], 5)
+        arrivals = [(0.5 * i, prompt) for i, prompt in enumerate(prompts[:3])]
+        spread = client.run_crowd(pool, port, arrivals, 5)
+    assert len(together) == 16
+    for record in together + spread:
+        counts = record.prompt_tokens, record.completion_tokens, record.text
+        assert counts == (7, 5, " word" * 5)
+        assert record.submitted < record.first <= record.last
+    times = sorted(record.submitted for record in spread)
+    assert len(times) == 3
+    assert times[-1] - times[0] > 0.6
+
+
+def test_client_process_that_is_late_is_an_error(client):
+    with pytest.raises(RuntimeError, match="not ready"):
+        client.send_share(1, [(0.0, "question")], 0.0, 5)
+
+
+def test_client_process_that_dies_is_an_error(client):
+    with client.client_processes() as processes:
+        processes.submit(os._exit, 1)
+        with pytest.raises(BrokenProcessPool):
+            client.run_crowd(processes, 1, [(0.0, "question")] * 4, 5)
+
+
+def test_crowd_shares_replies_of_servellm(script, client, pool, tiny_checkpoint):
+    make = script.text_maker(SpacedTokenizer(), random.Random(0), (1000, 3000))
+    questions = [make(20), make(20)]
+    with serve(tiny_checkpoint) as running:
+        arrivals = [(0.0, questions[i % 2]) for i in range(16)]
+        records = client.run_crowd(pool, running.port, arrivals, 12)
+        shared = running.json("/stats")[1]["shared_requests"]
+    script.check(records, 20, 12)
+    assert shared > 0
+    assert len({record.text for record in records}) <= 2
+
+
+def test_crowd_part(script, client, places, fake_servers, monkeypatch):
+    flags = []
+    server = script.server
+
+    def watched(engine, *arguments, **options):
+        flags.append((engine, options["flags"]))
+        return server(engine, *arguments, **options)
+
+    monkeypatch.setattr(script, "server", watched)
+    options, errors = small_options(script, runs=1), []
+    results = script.crowd(places, new_text, options, errors)
+    assert errors == []
+    assert sorted(flags) == [
+        ("servellm", ()),
+        ("servellm", ("--no-shared-replies",)),
+        ("sglang", ()),
+        ("vllm", ()),
+    ]
+    assert len(results["crowd"]) == 4
+    for entry in results["crowd"]:
+        assert [point["questions"] for point in entry["points"]] == [1, 3, 8, 1]
+        assert all(len(point["runs"]) == 1 for point in entry["points"])
+        assert entry["points"][-1]["summary"]["all_complete_seconds"]["median"] > 0.3
+    assert results["crowd_clients_alone"]["all_complete_seconds"]["median"] > 0
+
+
+@pytest.mark.parametrize(
+    ("others", "changes", "verdict"),
+    [((2.0, 2.0), "-50% and -50%", "yes"), ((2.0, 1.05), "-50% and -5%", "no")],
+)
+def test_rule_for_the_crowd_claim(script, others, changes, verdict):
+    def entry(engine, settings, seconds):
+        keys = ("all_complete", "ttft_p50", "ttft_p99", "reply_p50")
+        points = []
+        for questions, value in zip((1, 20, 256), seconds, strict=True):
+            summary = {f"{key}_seconds": {"median": value, "p90": value} for key in keys}
+            point = {"questions": questions, "spread_seconds": 0.0, "summary": summary}
+            points.append(point | {"runs": [{"replies_without_text": 1}]})
+        return {"engine": engine, "settings": settings, "points": points}
+
+    entries = [
+        entry("vllm", "default", (*others, 1.0)),
+        entry("servellm", "sharing off", (9.0, 9.0, 9.0)),
+        entry("servellm", "default", (1.0, 1.0, 9.0)),
+    ]
+    alone = {"all_complete_seconds": {"median": 0.5}}
+    text = "\n".join(script.crowd_section(entries, alone, script.asdict(script.Options())))
+    assert "against vLLM, time until all replies are complete, with 1 and 20" in text
+    assert f"{changes}. At least 10% less in both cases (D-066): {verdict}." in text
+    assert "against SGLang" not in text
+    assert "65,536 tokens per second" in text
+    assert "which have no TTFT: 9." in text
 
 
 def test_startup_deletes_or_keeps_the_caches(script, places, fake_servers, monkeypatch):
@@ -327,7 +474,7 @@ def test_size(script, places):
     assert script.versions(places)["vllm"] == {"torch": "1.0"}
 
 
-def test_all_parts_and_report(script, places, fake_servers, monkeypatch, tmp_path):
+def test_all_parts_and_report(script, client, places, fake_servers, monkeypatch, tmp_path):
     options = small_options(script, starts=1, warmup_runs=0, runs=1)
     for name, module in script.PACKAGES.items():
         make_environment(places.engines, name, module, {"torch": ("torch", 10)})
@@ -343,7 +490,7 @@ def test_all_parts_and_report(script, places, fake_servers, monkeypatch, tmp_pat
     results |= script.compare(places, SpacedTokenizer(), (1000, 3000), options, list(script.PARTS))
     assert results["errors"] == []
     text = script.write_results(results, ["all"], tmp_path / "results").read_text()
-    for title in ("Over HTTP", "In process", "deleted before", "kept from", "Size"):
+    for title in ("Over HTTP", "In process", "deleted before", "kept from", "Size", "A crowd"):
         assert title in text
     assert text.count("--enforce-eager") == 2
     assert "Errors" not in text

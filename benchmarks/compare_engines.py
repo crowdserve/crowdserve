@@ -1,4 +1,4 @@
-"""ServeLLM against vLLM, SGLang, nano-vllm and Hugging Face on one GPU (M11c, D-053, D-065)."""
+"""ServeLLM against vLLM, SGLang, nano-vllm and Hugging Face on one GPU (D-053, D-065, D-073)."""
 
 from __future__ import annotations
 
@@ -22,12 +22,23 @@ from datetime import UTC, datetime
 from importlib.metadata import distributions
 from pathlib import Path
 
-from benchmark_engine import RESULTS_DIR, cell, percentile_90, summarize, table
+from benchmark_engine import RESULTS_DIR, cell, percentile, percentile_90, summarize, table
 from benchmark_multi_turn import command_output, cpu_name
 from benchmark_router import free_ports
+from compare_client import (
+    CLIENT_PROCESSES,
+    MODEL_NAME,
+    NotReady,
+    Record,
+    client_processes,
+    complete,
+    run_clients,
+    run_crowd,
+    stand_in_server,
+)
 from compare_worker import MAX_MODEL_LEN, MEMORY_FRACTION
 
-PARTS = ("http", "in-process", "size", "startup-kept", "startup-deleted")
+PARTS = ("http", "in-process", "size", "startup-kept", "startup-deleted", "crowd")
 SERVERS = ("servellm", "vllm", "sglang")
 IN_PROCESS = ("servellm", "nano-vllm", "hugging-face")
 NAMES = {
@@ -42,15 +53,20 @@ FAST_START = {
     "vllm": ["--enforce-eager"],
     "sglang": ["--disable-decode-cuda-graph", "--disable-prefill-cuda-graph"],
 }
+CROWD = {
+    ("servellm", "default"): (),
+    ("servellm", "sharing off"): ("--no-shared-replies",),
+    ("vllm", "default"): (),
+    ("sglang", "default"): (),
+}
+CROWD_ADVANTAGE = 0.10
 PACKAGES = {"servellm": "servellm", "vllm": "vllm", "sglang": "sglang", "nano-vllm": "nanovllm"}
 VERSIONS = ("torch", "triton", "transformers")
 CUDA_AND_PYTORCH = re.compile(r"(torch|nvidia|cuda|triton)", re.IGNORECASE)
-MODEL_NAME = "qwen"
 TEST_PROMPT = "The capital of France is Paris. The capital of Germany is"
 TEST_OUTPUT_TOKENS = 32
 START_TIMEOUT_SECONDS = 900
 FIRST_REPLY_TOKENS = 8
-REQUEST_TIMEOUT_SECONDS = 600
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -68,16 +84,10 @@ class Options:
     prefix_tokens: int = 1024
     own_tokens: int = 64
     startup_prompt_tokens: int = 16
-
-
-@dataclass
-class Record:
-    submitted: float
-    first: float
-    last: float
-    prompt_tokens: int
-    completion_tokens: int
-    text: str
+    crowd_clients: int = 256
+    crowd_questions: tuple[int, ...] = (1, 20, 256)
+    crowd_spread_seconds: float = 1.0
+    crowd_warmup_runs: int = 1
 
 
 @dataclass
@@ -89,10 +99,6 @@ class Places:
     def python(self, engine: str) -> Path:
         environment = "servellm" if engine == "hugging-face" else engine
         return self.engines / environment / "bin" / "python"
-
-
-class NotReady(Exception):
-    """The server does not accept requests yet."""
 
 
 def text_maker(tokenizer, rng: random.Random, token_range: tuple[int, int]) -> Callable:
@@ -124,84 +130,6 @@ def text_maker(tokenizer, rng: random.Random, token_range: tuple[int, int]) -> C
         raise RuntimeError(f"found no text with exactly {count} tokens")
 
     return new_text
-
-
-async def read_events(reader: asyncio.StreamReader) -> Iterator[str]:
-    """The `data:` lines of a chunked event stream, whatever pieces they arrive in."""
-    rest = b""
-    while size := int((await reader.readline()).split(b";")[0], 16):
-        rest += await reader.readexactly(size)
-        await reader.readexactly(2)
-        *lines, rest = rest.split(b"\n")
-        for line in lines:
-            if line.startswith(b"data:"):
-                yield line[5:].strip().decode()
-
-
-async def complete(port: int, prompt: str, output_tokens: int) -> Record:
-    body = {
-        "model": MODEL_NAME,
-        "prompt": prompt,
-        "max_tokens": output_tokens,
-        "temperature": 0,
-        "repetition_penalty": 1.0,
-        "ignore_eos": True,
-        "stream": True,
-        "stream_options": {"include_usage": True},
-    }
-    content = json.dumps(body).encode()
-    head = (
-        "POST /v1/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
-        f"Content-Length: {len(content)}\r\nConnection: close\r\n\r\n"
-    )
-    submitted = time.perf_counter()
-    first = first_text = last = usage = None
-    texts = []
-    try:
-        reader, writer = await asyncio.open_connection("127.0.0.1", port, limit=2**22)
-    except OSError as error:
-        raise NotReady(str(error)) from error
-    try:
-        writer.write(head.encode() + content)
-        await writer.drain()
-        status_line = await reader.readline()
-        headers = (await reader.readuntil(b"\r\n\r\n")).lower()
-        status = status_line.split()[1]
-        if status != b"200":
-            kind = NotReady if status == b"503" else RuntimeError
-            raise kind(f"{status_line!r} {(await reader.read())[:500]!r}")
-        if b"transfer-encoding: chunked" not in headers:
-            raise RuntimeError(f"expected a chunked response, got {headers!r}")
-        async for data in read_events(reader):
-            now = time.perf_counter()
-            if data == "[DONE]":
-                break
-            event = json.loads(data)
-            if "error" in event:
-                raise RuntimeError(f"the server reported an error: {data}")
-            usage = event.get("usage") or usage
-            for choice in event["choices"]:
-                first, last = first or now, now
-                if choice["text"]:
-                    first_text = first_text or now
-                    texts.append(choice["text"])
-    except (ConnectionError, asyncio.IncompleteReadError, IndexError) as error:
-        raise NotReady(repr(error)) from error
-    finally:
-        writer.close()
-    if first is None or usage is None:
-        raise RuntimeError(f"the reply has no choices or no usage: {usage}")
-    counts = usage["prompt_tokens"], usage["completion_tokens"]
-    return Record(submitted, first_text or first, last, *counts, "".join(texts))
-
-
-async def run_clients(port: int, clients: list[list[str]], output_tokens: int) -> list[Record]:
-    async def client(prompts: list[str]) -> list[Record]:
-        return [await complete(port, prompt, output_tokens) for prompt in prompts]
-
-    async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
-        results = await asyncio.gather(*(client(prompts) for prompts in clients))
-    return [record for records in results for record in records]
 
 
 def check(records: list[Record], prompt_tokens: int, output_tokens: int) -> None:
@@ -288,13 +216,13 @@ def stop(process: subprocess.Popen) -> None:
 
 @contextlib.contextmanager
 def server(
-    engine: str, places: Places, prompt: str, fast: bool = False
+    engine: str, places: Places, prompt: str, fast: bool = False, flags: tuple[str, ...] = ()
 ) -> Iterator[tuple[int, float]]:
     """Starts a server; gives its port and the seconds from its start to its first token."""
     wait_for_free_gpu()
     (port,) = free_ports(1)
     python = places.python(engine)
-    command = server_command(engine, python, places.model, port, fast)
+    command = [*server_command(engine, python, places.model, port, fast), *flags]
     log = places.work / f"{engine}.log"
     environment = engine_environment(python, places.work / "caches" / engine)
     with log.open("w") as output:
@@ -400,6 +328,96 @@ def http(places: Places, new_text: Callable, options: Options, errors: list[dict
     for engine in shuffled(SERVERS, options.seed, "http"):
         results += attempt(errors, "http", engine, lambda engine=engine: run(engine))
     return {"http": results}
+
+
+def measure_crowd(records: list[Record]) -> dict[str, float]:
+    first = [record.first - record.submitted for record in records if record.text]
+    began = min(record.submitted for record in records)
+    return {
+        "all_complete_seconds": max(record.last for record in records) - began,
+        "ttft_p50_seconds": statistics.median(first),
+        "ttft_p99_seconds": percentile(first, 0.99),
+        "reply_p50_seconds": statistics.median(
+            record.last - record.submitted for record in records
+        ),
+        "replies_without_text": len(records) - len(first),
+    }
+
+
+def crowd_workloads(new_text: Callable, options: Options) -> list[dict]:
+    """Every run has its own questions, and every server gets the same ones."""
+    count = options.crowd_clients
+    kinds = [(questions, 0.0) for questions in options.crowd_questions]
+    workloads = []
+    for questions, spread in [*kinds, (1, options.crowd_spread_seconds)]:
+        runs = []
+        for _ in range(crowd_warmups(options) + options.runs):
+            texts = [new_text(options.prompt_tokens) for _ in range(questions)]
+            runs.append([(spread * i / count, texts[i % questions]) for i in range(count)])
+        workloads.append({"questions": questions, "spread_seconds": spread, "runs": runs})
+    return workloads
+
+
+def crowd_warmups(options: Options) -> int:
+    return min(options.crowd_warmup_runs, options.warmup_runs)
+
+
+def crowd(places: Places, new_text: Callable, options: Options, errors: list[dict]) -> dict:
+    workloads = crowd_workloads(new_text, options)
+    first_prompt = new_text(options.startup_prompt_tokens)
+
+    def crowd_runs(pool, port: int, arrivals: list[list]) -> list[dict[str, float]]:
+        runs = []
+        for run in arrivals:
+            records = run_crowd(pool, port, run, options.output_tokens)
+            check(records, options.prompt_tokens, options.output_tokens)
+            runs.append(measure_crowd(records))
+        return runs[crowd_warmups(options) :]
+
+    def run(pool, engine: str, settings: str) -> dict:
+        points = []
+        flags = CROWD[engine, settings]
+        with server(engine, places, first_prompt, flags=flags) as (port, _):
+            for workload in workloads:
+                runs = crowd_runs(pool, port, workload["runs"])
+                point = {key: workload[key] for key in ("questions", "spread_seconds")}
+                points.append(point | {"summary": summarize(runs), "runs": runs})
+                print(
+                    f"crowd, {engine}, {settings}, different questions {point['questions']}, "
+                    f"arriving within {point['spread_seconds']:g} s: "
+                    f"{cell(points[-1]['summary'], 'all_complete_seconds', 1, 2)} s",
+                    flush=True,
+                )
+        return {"engine": engine, "settings": settings, "points": points}
+
+    results = []
+    with client_processes() as pool:
+        with stand_in_server(options.prompt_tokens) as port:
+            alone = summarize(crowd_runs(pool, port, workloads[0]["runs"]))
+        print(f"crowd, clients alone: {cell(alone, 'all_complete_seconds', 1, 2)} s", flush=True)
+        for engine, settings in shuffled(tuple(CROWD), options.seed, "crowd"):
+            results += attempt(
+                errors,
+                "crowd",
+                engine,
+                lambda engine=engine, settings=settings: run(pool, engine, settings),
+            )
+    return {"crowd": results, "crowd_clients_alone": alone}
+
+
+def crowd_changes(entries: list[dict], engine: str) -> list[float] | None:
+    """ServeLLM's time against another engine's when a crowd repeats its questions (D-066)."""
+
+    def seconds(name: str) -> list[float]:
+        return [
+            point["summary"]["all_complete_seconds"]["median"]
+            for entry in entries
+            if (entry["engine"], entry["settings"]) == (name, "default")
+            for point in entry["points"][:2]
+        ]
+
+    pairs = list(zip(seconds("servellm"), seconds(engine), strict=False))
+    return [ours / other - 1 for ours, other in pairs] or None
 
 
 def run_worker(engine: str, places: Places, work: dict) -> dict:
@@ -638,6 +656,63 @@ def http_section(entries: list[dict], options: dict) -> list[str]:
     return [*lines, ""]
 
 
+def crowd_section(entries: list[dict], alone: dict, options: dict) -> list[str]:
+    tokens = options["crowd_clients"] * options["output_tokens"]
+    lines = [
+        "## A crowd asks at the same time",
+        "",
+        (
+            f"{options['crowd_clients']} clients send one request each, over HTTP: "
+            f"{options['prompt_tokens']} prompt tokens, {options['output_tokens']} output tokens, "
+            f"new questions in every run, {options['runs']} runs after "
+            f"{crowd_warmups(Options(**options))} that is not counted. In the last workload the "
+            "requests arrive evenly spread over the time given."
+        ),
+        "",
+    ]
+    columns = ["Engine", "Settings", "Different questions", "Arrive within (s)"]
+    columns += ["All replies complete (s)", "TTFT p50 (ms)", "TTFT p99 (ms)"]
+    columns += ["Reply complete p50 (s)"]
+    ordered = sorted(entries, key=lambda e: list(CROWD).index((e["engine"], e["settings"])))
+    rows = []
+    for number in range(max((len(entry["points"]) for entry in ordered), default=0)):
+        for entry in ordered:
+            point = entry["points"][number]
+            summary = point["summary"]
+            row = [NAMES[entry["engine"]], entry["settings"], point["questions"]]
+            row += [f"{point['spread_seconds']:g}", cell(summary, "all_complete_seconds", 1, 2)]
+            row += [cell(summary, f"ttft_{key}_seconds", 1000, 0) for key in ("p50", "p99")]
+            rows.append([*row, cell(summary, "reply_p50_seconds", 1, 2)])
+    lines += table(columns, rows, 2)
+    seconds = alone["all_complete_seconds"]["median"]
+    lines += [
+        (
+            f"The clients run in {CLIENT_PROCESSES} processes. With a stand-in server that sends "
+            f"every token as its own event, as fast as it can, all replies are complete after "
+            f"{seconds:.2f} s, or {tokens / seconds:,.0f} tokens per second."
+        ),
+        "",
+    ]
+    asked = " and ".join(str(count) for count in options["crowd_questions"][:2])
+    for engine in ("vllm", "sglang"):
+        found = crowd_changes(entries, engine)
+        if found:
+            changes = " and ".join(f"{change:+.0%}" for change in found)
+            verdict = "yes" if max(found) <= -CROWD_ADVANTAGE else "no"
+            lines.append(
+                f"- ServeLLM against {NAMES[engine]}, time until all replies are complete, with "
+                f"{asked} different questions: {changes}. At least {CROWD_ADVANTAGE:.0%} less in "
+                f"both cases (D-066): {verdict}."
+            )
+    silent = sum(
+        run["replies_without_text"]
+        for entry in entries
+        for point in entry["points"]
+        for run in point["runs"]
+    )
+    return [*lines, f"- Replies without visible text, which have no TTFT: {silent}.", ""]
+
+
 def in_process_section(entries: list[dict], options: dict) -> list[str]:
     lines = [
         "## In process",
@@ -752,6 +827,8 @@ def report(results: dict) -> str:
             lines += startup_section(results[key], options, kept)
     if "size" in results:
         lines += size_section(results["size"])
+    if "crowd" in results:
+        lines += crowd_section(results["crowd"], results["crowd_clients_alone"], options)
     if results["errors"]:
         lines += ["## Errors", ""]
         for error in results["errors"]:
@@ -789,6 +866,8 @@ def compare(
             results |= startup(places, texts(part), options, errors, keep)
     if "size" in parts:
         results |= size(places, errors)
+    if "crowd" in parts:
+        results |= crowd(places, texts("crowd"), options, errors)
     return results | {"errors": errors}
 
 

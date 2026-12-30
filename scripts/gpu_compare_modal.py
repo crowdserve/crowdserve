@@ -38,7 +38,7 @@ FLASH_ATTENTION = (
 CUDA_TOOLKIT = (
     "COPY --from=nvidia/cuda:13.4.1-devel-ubuntu24.04 /usr/local/cuda-13.4 /usr/local/cuda"
 )
-PARTS = ("http", "in-process", "size", "startup-kept", "startup-deleted")
+PARTS = ("http", "in-process", "size", "startup-kept", "startup-deleted", "crowd")
 QUICK = "--warmup-runs 0 --runs 1 --starts 1"
 
 
