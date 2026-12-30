@@ -26,20 +26,22 @@ BEFORE = "/before"
 VERSIONS = "/versions"
 
 results = modal.Volume.from_name("servellm-gpu-results", create_if_missing=True)
-image = (
+base_image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("build-essential", "git")
     .pip_install("torch", "transformers", "safetensors", "huggingface_hub", "triton", "numpy")
     .run_commands(f"hf download Qwen/Qwen2.5-0.5B-Instruct --local-dir {WEIGHTS}")
-    .add_local_dir(
-        LOCAL_REPO,
-        REPO,
-        copy=True,
-        ignore=[".git", ".venv", "venv", "build", "build-tests", "models", "**/__pycache__"],
-    )
-    .run_commands(f"cd {REPO} && pip install -e '.[dev,cuda]'")
 )
-app = modal.App("servellm-gpu-run", image=image)
+
+
+def with_repo(image: modal.Image) -> modal.Image:
+    ignore = [".git", ".venv", "venv", "build", "build-tests", "models", "**/__pycache__"]
+    return image.add_local_dir(LOCAL_REPO, REPO, copy=True, ignore=ignore).run_commands(
+        f"cd {REPO} && pip install -e '.[dev,cuda]'"
+    )
+
+
+app = modal.App("servellm-gpu-run", image=with_repo(base_image))
 
 BENCHMARKS = {
     "multi-turn": "benchmarks/benchmark_multi_turn.py",
@@ -129,9 +131,20 @@ def save_results() -> Path | None:
     return target
 
 
+def print_outcome(codes: dict[str, int]) -> None:
+    for name, code in codes.items():
+        print(f"{name}: {'OK' if code == 0 else f'FAILED (exit code {code})'}")
+    print(f"Logs are in {LOG_FOLDER}/")
+
+
 def git(*arguments: str) -> bytes:
     command = ["git", "-C", str(LOCAL_REPO), *arguments]
     return subprocess.run(command, capture_output=True, check=True).stdout
+
+
+def new_run() -> tuple[str, str]:
+    commit = git("rev-parse", "--short", "HEAD").decode().strip()
+    return f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{commit}", commit
 
 
 def code_before(reference: str) -> tuple[str, bytes]:
@@ -154,14 +167,11 @@ def main(download_only: bool = False, only: str = "", before: str = "origin/main
         sys.exit(f"unknown benchmark {', '.join(unknown)}; choose from {', '.join(choices)}")
     old = code_before(before) if CHANGE in benchmarks else None
 
-    commit = git("rev-parse", "--short", "HEAD").decode().strip()
-    run = f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{commit}"
+    run, commit = new_run()
     codes = run_everything.remote(run, commit, benchmarks, old)
     save_results()
 
-    for name, code in codes.items():
-        print(f"{name}: {'OK' if code == 0 else f'FAILED (exit code {code})'}")
+    print_outcome(codes)
     if codes["tests"] != 0:
         print("The tests failed, so the benchmarks were not started.")
-    print(f"Logs are in {LOG_FOLDER}/")
     sys.exit(0 if all(code == 0 for code in codes.values()) else 1)

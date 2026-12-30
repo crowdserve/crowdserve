@@ -1,0 +1,87 @@
+{
+  "environment": {
+    "commit": "330ad1f",
+    "date": "2026-12-30",
+    "gpu": "NVIDIA A10",
+    "driver": "620.70.10",
+    "cpu": "GenuineIntel family 6 model 106",
+    "cpu_count": 24,
+    "versions": {
+      "servellm": {
+        "servellm": "0.0.1",
+        "torch": "2.16.0",
+        "triton": "3.9.0",
+        "transformers": "5.27.1"
+      },
+      "vllm": {
+        "vllm": "0.36.0",
+        "torch": "2.14.0",
+        "triton": "3.8.0",
+        "transformers": "5.27.1"
+      },
+      "sglang": {
+        "sglang": "1.0.1",
+        "torch": "2.15.0",
+        "triton": "3.9.0",
+        "transformers": "5.19.0"
+      },
+      "nano-vllm": {
+        "nano-vllm": "0.2.0",
+        "torch": "2.8.0",
+        "triton": "3.4.0",
+        "transformers": "5.27.1"
+      }
+    },
+    "nano_vllm_commit": "bb823b3e06983d71485a8e1f23715ebd87d98ef8"
+  },
+  "options": {
+    "warmup_runs": 3,
+    "runs": 5,
+    "starts": 5,
+    "seed": 0,
+    "concurrency": [
+      1,
+      8,
+      32,
+      64
+    ],
+    "requests_per_client": 4,
+    "prompt_tokens": 512,
+    "output_tokens": 128,
+    "shared_concurrency": 32,
+    "prefix_tokens": 1024,
+    "own_tokens": 64,
+    "startup_prompt_tokens": 16
+  },
+  "size": [
+    {
+      "engine": "servellm",
+      "bytes": 6134754620,
+      "bytes_without_cuda_and_pytorch": 386409608,
+      "packages": 67,
+      "source_lines": 4800
+    },
+    {
+      "engine": "vllm",
+      "bytes": 9834888157,
+      "bytes_without_cuda_and_pytorch": 3203590400,
+      "packages": 199,
+      "source_lines": 1498809
+    },
+    {
+      "engine": "sglang",
+      "bytes": 10186582195,
+      "bytes_without_cuda_and_pytorch": 3463233000,
+      "packages": 206,
+      "source_lines": 1851877
+    },
+    {
+      "engine": "nano-vllm",
+      "bytes": 8082061539,
+      "bytes_without_cuda_and_pytorch": 1389064147,
+      "packages": 59,
+      "source_lines": 1197
+    }
+  ],
+  "errors": []
+}

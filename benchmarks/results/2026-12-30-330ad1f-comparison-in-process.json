@@ -1,0 +1,395 @@
+{
+  "environment": {
+    "commit": "330ad1f",
+    "date": "2026-12-30",
+    "gpu": "NVIDIA A10",
+    "driver": "620.70.10",
+    "cpu": "GenuineIntel family 6 model 106",
+    "cpu_count": 24,
+    "versions": {
+      "servellm": {
+        "servellm": "0.0.1",
+        "torch": "2.16.0",
+        "triton": "3.9.0",
+        "transformers": "5.27.1"
+      },
+      "vllm": {
+        "vllm": "0.36.0",
+        "torch": "2.14.0",
+        "triton": "3.8.0",
+        "transformers": "5.27.1"
+      },
+      "sglang": {
+        "sglang": "1.0.1",
+        "torch": "2.15.0",
+        "triton": "3.9.0",
+        "transformers": "5.19.0"
+      },
+      "nano-vllm": {
+        "nano-vllm": "0.2.0",
+        "torch": "2.8.0",
+        "triton": "3.4.0",
+        "transformers": "5.27.1"
+      }
+    },
+    "nano_vllm_commit": "bb823b3e06983d71485a8e1f23715ebd87d98ef8"
+  },
+  "options": {
+    "warmup_runs": 3,
+    "runs": 5,
+    "starts": 5,
+    "seed": 0,
+    "concurrency": [
+      1,
+      8,
+      32,
+      64
+    ],
+    "requests_per_client": 4,
+    "prompt_tokens": 512,
+    "output_tokens": 128,
+    "shared_concurrency": 32,
+    "prefix_tokens": 1024,
+    "own_tokens": 64,
+    "startup_prompt_tokens": 16
+  },
+  "in_process": [
+    {
+      "engine": "nano-vllm",
+      "temperature": 0.0001,
+      "same_as_greedy": 19,
+      "test_text": " Berlin. The capital of Italy is Rome. The capital of Spain is Madrid. The capital of the United Kingdom is London. The capital of the United States is",
+      "points": [
+        {
+          "prompts": 1,
+          "summary": {
+            "output_tokens_per_second": {
+              "median": 289.2418038612139,
+              "p90": 289.790893886707
+            }
+          },
+          "runs": [
+            {
+              "output_tokens_per_second": 289.2418038612139
+            },
+            {
+              "output_tokens_per_second": 289.0411499959244
+            },
+            {
+              "output_tokens_per_second": 288.7680894765261
+            },
+            {
+              "output_tokens_per_second": 289.2872061327315
+            },
+            {
+              "output_tokens_per_second": 289.790893886707
+            }
+          ]
+        },
+        {
+          "prompts": 8,
+          "summary": {
+            "output_tokens_per_second": {
+              "median": 1934.6395809441958,
+              "p90": 1934.9839204725688
+            }
+          },
+          "runs": [
+            {
+              "output_tokens_per_second": 1930.5012535570168
+            },
+            {
+              "output_tokens_per_second": 1934.7857963028948
+            },
+            {
+              "output_tokens_per_second": 1921.1130064258466
+            },
+            {
+              "output_tokens_per_second": 1934.9839204725688
+            },
+            {
+              "output_tokens_per_second": 1934.6395809441958
+            }
+          ]
+        },
+        {
+          "prompts": 32,
+          "summary": {
+            "output_tokens_per_second": {
+              "median": 5123.110394013529,
+              "p90": 5131.5723499245805
+            }
+          },
+          "runs": [
+            {
+              "output_tokens_per_second": 5131.5723499245805
+            },
+            {
+              "output_tokens_per_second": 5081.812611145059
+            },
+            {
+              "output_tokens_per_second": 5123.110394013529
+            },
+            {
+              "output_tokens_per_second": 5124.351676308772
+            },
+            {
+              "output_tokens_per_second": 5119.788117568703
+            }
+          ]
+        },
+        {
+          "prompts": 64,
+          "summary": {
+            "output_tokens_per_second": {
+              "median": 7173.538581535747,
+              "p90": 7195.6430585064145
+            }
+          },
+          "runs": [
+            {
+              "output_tokens_per_second": 7173.538581535747
+            },
+            {
+              "output_tokens_per_second": 7180.9091113333325
+            },
+            {
+              "output_tokens_per_second": 7163.236478185785
+            },
+            {
+              "output_tokens_per_second": 7195.6430585064145
+            },
+            {
+              "output_tokens_per_second": 7166.579866950287
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "engine": "servellm",
+      "temperature": 0,
+      "same_as_greedy": 32,
+      "test_text": " Berlin. The capital of Italy is Rome. The capital of Spain is Madrid. The capital of Greece is Athens. The capital of the United Kingdom is London.",
+      "points": [
+        {
+          "prompts": 1,
+          "summary": {
+            "output_tokens_per_second": {
+              "median": 238.79865916791525,
+              "p90": 240.0097421454457
+            }
+          },
+          "runs": [
+            {
+              "output_tokens_per_second": 239.48884892115348
+            },
+            {
+              "output_tokens_per_second": 236.23246295321516
+            },
+            {
+              "output_tokens_per_second": 236.17497389012112
+            },
+            {
+              "output_tokens_per_second": 240.0097421454457
+            },
+            {
+              "output_tokens_per_second": 238.79865916791525
+            }
+          ]
+        },
+        {
+          "prompts": 8,
+          "summary": {
+            "output_tokens_per_second": {
+              "median": 1488.2126466124791,
+              "p90": 1492.36059590787
+            }
+          },
+          "runs": [
+            {
+              "output_tokens_per_second": 1471.368830774986
+            },
+            {
+              "output_tokens_per_second": 1488.9178853062194
+            },
+            {
+              "output_tokens_per_second": 1492.36059590787
+            },
+            {
+              "output_tokens_per_second": 1485.3193774194308
+            },
+            {
+              "output_tokens_per_second": 1488.2126466124791
+            }
+          ]
+        },
+        {
+          "prompts": 32,
+          "summary": {
+            "output_tokens_per_second": {
+              "median": 3672.632921013788,
+              "p90": 3683.999522857301
+            }
+          },
+          "runs": [
+            {
+              "output_tokens_per_second": 3670.0271822498594
+            },
+            {
+              "output_tokens_per_second": 3683.999522857301
+            },
+            {
+              "output_tokens_per_second": 3683.4048397228985
+            },
+            {
+              "output_tokens_per_second": 3670.3662067289815
+            },
+            {
+              "output_tokens_per_second": 3672.632921013788
+            }
+          ]
+        },
+        {
+          "prompts": 64,
+          "summary": {
+            "output_tokens_per_second": {
+              "median": 4898.979783632759,
+              "p90": 4916.474381625152
+            }
+          },
+          "runs": [
+            {
+              "output_tokens_per_second": 4916.474381625152
+            },
+            {
+              "output_tokens_per_second": 4898.979783632759
+            },
+            {
+              "output_tokens_per_second": 4912.021315083288
+            },
+            {
+              "output_tokens_per_second": 4883.832150215082
+            },
+            {
+              "output_tokens_per_second": 4883.364129376229
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "engine": "hugging-face",
+      "temperature": 0,
+      "same_as_greedy": 32,
+      "test_text": " Berlin. The capital of Italy is Rome. The capital of Spain is Madrid. The capital of Greece is Athens. The capital of the United Kingdom is London.",
+      "points": [
+        {
+          "prompts": 1,
+          "summary": {
+            "output_tokens_per_second": {
+              "median": 55.77116263420821,
+              "p90": 56.01095976251607
+            }
+          },
+          "runs": [
+            {
+              "output_tokens_per_second": 55.57327279250507
+            },
+            {
+              "output_tokens_per_second": 55.805780318167905
+            },
+            {
+              "output_tokens_per_second": 56.01095976251607
+            },
+            {
+              "output_tokens_per_second": 55.77116263420821
+            },
+            {
+              "output_tokens_per_second": 55.556933531477625
+            }
+          ]
+        },
+        {
+          "prompts": 8,
+          "summary": {
+            "output_tokens_per_second": {
+              "median": 422.675435168738,
+              "p90": 426.95445407115386
+            }
+          },
+          "runs": [
+            {
+              "output_tokens_per_second": 422.675435168738
+            },
+            {
+              "output_tokens_per_second": 423.58604554992445
+            },
+            {
+              "output_tokens_per_second": 415.3403955166913
+            },
+            {
+              "output_tokens_per_second": 420.05652004871774
+            },
+            {
+              "output_tokens_per_second": 426.95445407115386
+            }
+          ]
+        },
+        {
+          "prompts": 32,
+          "summary": {
+            "output_tokens_per_second": {
+              "median": 1535.0119122564442,
+              "p90": 1551.0516790603347
+            }
+          },
+          "runs": [
+            {
+              "output_tokens_per_second": 1533.607046022481
+            },
+            {
+              "output_tokens_per_second": 1536.5161044276756
+            },
+            {
+              "output_tokens_per_second": 1535.0119122564442
+            },
+            {
+              "output_tokens_per_second": 1530.1541211576648
+            },
+            {
+              "output_tokens_per_second": 1551.0516790603347
+            }
+          ]
+        },
+        {
+          "prompts": 64,
+          "summary": {
+            "output_tokens_per_second": {
+              "median": 2794.498754391407,
+              "p90": 2797.8093659494466
+            }
+          },
+          "runs": [
+            {
+              "output_tokens_per_second": 2794.8185802096446
+            },
+            {
+              "output_tokens_per_second": 2794.498754391407
+            },
+            {
+              "output_tokens_per_second": 2784.8213317392897
+            },
+            {
+              "output_tokens_per_second": 2767.548211559764
+            },
+            {
+              "output_tokens_per_second": 2797.8093659494466
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": []
+}

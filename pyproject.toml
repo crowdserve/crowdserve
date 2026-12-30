@@ -21,6 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest", "ruff", "openai"]
 cuda = ["triton"]
+bench = ["matplotlib"]
 
 [tool.scikit-build]
 cmake.source-dir = "."

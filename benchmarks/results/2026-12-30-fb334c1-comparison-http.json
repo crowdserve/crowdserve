@@ -1,0 +1,1157 @@
+{
+  "environment": {
+    "commit": "fb334c1",
+    "date": "2026-12-30",
+    "gpu": "NVIDIA A10",
+    "driver": "620.70.10",
+    "cpu": "GenuineIntel family 6 model 106",
+    "cpu_count": 24,
+    "versions": {
+      "servellm": {
+        "servellm": "0.0.1",
+        "torch": "2.16.0",
+        "triton": "3.9.0",
+        "transformers": "5.27.1"
+      },
+      "vllm": {
+        "vllm": "0.36.0",
+        "torch": "2.14.0",
+        "triton": "3.8.0",
+        "transformers": "5.27.1"
+      },
+      "sglang": {
+        "sglang": "1.0.1",
+        "torch": "2.15.0",
+        "triton": "3.9.0",
+        "transformers": "5.19.0"
+      },
+      "nano-vllm": {
+        "nano-vllm": "0.2.0",
+        "torch": "2.8.0",
+        "triton": "3.4.0",
+        "transformers": "5.27.1"
+      }
+    },
+    "nano_vllm_commit": "bb823b3e06983d71485a8e1f23715ebd87d98ef8"
+  },
+  "options": {
+    "warmup_runs": 3,
+    "runs": 5,
+    "starts": 5,
+    "seed": 0,
+    "concurrency": [
+      1,
+      8,
+      32,
+      64
+    ],
+    "requests_per_client": 4,
+    "prompt_tokens": 512,
+    "output_tokens": 128,
+    "shared_concurrency": 32,
+    "prefix_tokens": 1024,
+    "own_tokens": 64,
+    "startup_prompt_tokens": 16
+  },
+  "http": [
+    {
+      "engine": "sglang",
+      "test_text": " Berlin. The capital of Italy is Rome. The capital of Spain is Madrid. The capital of the United Kingdom is London. The capital of the United States is",
+      "points": [
+        {
+          "name": "sweep",
+          "clients": 1,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.017830519000000322,
+              "p90": 0.018443258499999615
+            },
+            "ttft_p90_seconds": {
+              "median": 0.018404787999998007,
+              "p90": 0.018767266999986987
+            },
+            "tpot_p50_seconds": {
+              "median": 0.003051695614173161,
+              "p90": 0.0030531057283464244
+            },
+            "tpot_p90_seconds": {
+              "median": 0.0030544624724408403,
+              "p90": 0.0030592400866141798
+            },
+            "output_tokens_per_second": {
+              "median": 315.58666603978503,
+              "p90": 316.09672249291845
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.018443258499999615,
+              "ttft_p90_seconds": 0.018767266999986987,
+              "tpot_p50_seconds": 0.0030531057283464244,
+              "tpot_p90_seconds": 0.0030592400866141798,
+              "output_tokens_per_second": 315.0977408575159,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.01762384649998694,
+              "ttft_p90_seconds": 0.01816766600001074,
+              "tpot_p50_seconds": 0.0030477637677164705,
+              "tpot_p90_seconds": 0.0030532232125984487,
+              "output_tokens_per_second": 316.09672249291845,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.018239269999995145,
+              "ttft_p90_seconds": 0.018404787999998007,
+              "tpot_p50_seconds": 0.0030513113385826213,
+              "tpot_p90_seconds": 0.003054337881889785,
+              "output_tokens_per_second": 315.58666603978503,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.017830519000000322,
+              "ttft_p90_seconds": 0.018446857000014916,
+              "tpot_p50_seconds": 0.003051695614173161,
+              "tpot_p90_seconds": 0.0030544624724408403,
+              "output_tokens_per_second": 315.6282329508612,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.01777243499998349,
+              "ttft_p90_seconds": 0.01788320800000065,
+              "tpot_p50_seconds": 0.003052670366141849,
+              "tpot_p90_seconds": 0.003057923874015754,
+              "output_tokens_per_second": 315.55669761605816,
+              "replies_without_text": 0
+            }
+          ]
+        },
+        {
+          "name": "sweep",
+          "clients": 8,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.07172415649999664,
+              "p90": 0.07699049349999143
+            },
+            "ttft_p90_seconds": {
+              "median": 0.0757099470000071,
+              "p90": 0.08436711799998875
+            },
+            "tpot_p50_seconds": {
+              "median": 0.0035315853661416884,
+              "p90": 0.003645652102362217
+            },
+            "tpot_p90_seconds": {
+              "median": 0.003786783519685079,
+              "p90": 0.003858122220472391
+            },
+            "output_tokens_per_second": {
+              "median": 1960.480612664587,
+              "p90": 1965.4071687991373
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.05869019749998472,
+              "ttft_p90_seconds": 0.0757099470000071,
+              "tpot_p50_seconds": 0.003645652102362217,
+              "tpot_p90_seconds": 0.0037609708661415957,
+              "output_tokens_per_second": 1965.4071687991373,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.07699049349999143,
+              "ttft_p90_seconds": 0.08436711799998875,
+              "tpot_p50_seconds": 0.0035225091889764027,
+              "tpot_p90_seconds": 0.0036683389133859183,
+              "output_tokens_per_second": 1949.7327564476934,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.07172415649999664,
+              "ttft_p90_seconds": 0.07556579900000315,
+              "tpot_p50_seconds": 0.0035313946535433026,
+              "tpot_p90_seconds": 0.003786783519685079,
+              "output_tokens_per_second": 1962.0989442513276,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.07581076450000523,
+              "ttft_p90_seconds": 0.08104588200001217,
+              "tpot_p50_seconds": 0.0035315853661416884,
+              "tpot_p90_seconds": 0.0037978863937009524,
+              "output_tokens_per_second": 1947.6973716820646,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.06530928399999425,
+              "ttft_p90_seconds": 0.07460195200002318,
+              "tpot_p50_seconds": 0.0035955511141731976,
+              "tpot_p90_seconds": 0.003858122220472391,
+              "output_tokens_per_second": 1960.480612664587,
+              "replies_without_text": 0
+            }
+          ]
+        },
+        {
+          "name": "sweep",
+          "clients": 32,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.1788445079999974,
+              "p90": 0.18902761549999525
+            },
+            "ttft_p90_seconds": {
+              "median": 0.2611047030000009,
+              "p90": 0.2646915290000038
+            },
+            "tpot_p50_seconds": {
+              "median": 0.00531540686220474,
+              "p90": 0.005370180393700767
+            },
+            "tpot_p90_seconds": {
+              "median": 0.005912827582677199,
+              "p90": 0.005969076283464556
+            },
+            "output_tokens_per_second": {
+              "median": 4794.717718019342,
+              "p90": 4868.819100012652
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.18902761549999525,
+              "ttft_p90_seconds": 0.2541472380000016,
+              "tpot_p50_seconds": 0.005370180393700767,
+              "tpot_p90_seconds": 0.005902683354330825,
+              "output_tokens_per_second": 4809.617625626285,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.1788445079999974,
+              "ttft_p90_seconds": 0.26183369400001766,
+              "tpot_p50_seconds": 0.005331340999999977,
+              "tpot_p90_seconds": 0.005912827582677199,
+              "output_tokens_per_second": 4794.717718019342,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.1777184924999915,
+              "ttft_p90_seconds": 0.2646915290000038,
+              "tpot_p50_seconds": 0.005250942059055118,
+              "tpot_p90_seconds": 0.005950358125984197,
+              "output_tokens_per_second": 4791.70166087277,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.1714499480000029,
+              "ttft_p90_seconds": 0.24954798300001357,
+              "tpot_p50_seconds": 0.005227726003936946,
+              "tpot_p90_seconds": 0.005867499031495974,
+              "output_tokens_per_second": 4868.819100012652,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.18709908450000512,
+              "ttft_p90_seconds": 0.2611047030000009,
+              "tpot_p50_seconds": 0.00531540686220474,
+              "tpot_p90_seconds": 0.005969076283464556,
+              "output_tokens_per_second": 4783.436644314729,
+              "replies_without_text": 0
+            }
+          ]
+        },
+        {
+          "name": "sweep",
+          "clients": 64,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.3204089715000009,
+              "p90": 0.337937979000003
+            },
+            "ttft_p90_seconds": {
+              "median": 0.5009695880000038,
+              "p90": 0.5122914220000041
+            },
+            "tpot_p50_seconds": {
+              "median": 0.0072023996968504315,
+              "p90": 0.007287676673228376
+            },
+            "tpot_p90_seconds": {
+              "median": 0.008618117370078799,
+              "p90": 0.008642448039369997
+            },
+            "output_tokens_per_second": {
+              "median": 6644.754426330089,
+              "p90": 6678.28862937815
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.3204089715000009,
+              "ttft_p90_seconds": 0.5009695880000038,
+              "tpot_p50_seconds": 0.007119952311023647,
+              "tpot_p90_seconds": 0.00862286767716539,
+              "output_tokens_per_second": 6667.481681927829,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.32961440500000094,
+              "ttft_p90_seconds": 0.5122914220000041,
+              "tpot_p50_seconds": 0.007261033818897686,
+              "tpot_p90_seconds": 0.008642448039369997,
+              "output_tokens_per_second": 6623.5526148617855,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.3167166340000165,
+              "ttft_p90_seconds": 0.4985286240000164,
+              "tpot_p50_seconds": 0.0072023996968504315,
+              "tpot_p90_seconds": 0.008563674023622033,
+              "output_tokens_per_second": 6644.754426330089,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.3114020164999971,
+              "ttft_p90_seconds": 0.5000120379999942,
+              "tpot_p50_seconds": 0.0071156042362204965,
+              "tpot_p90_seconds": 0.008595880015747966,
+              "output_tokens_per_second": 6678.28862937815,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.337937979000003,
+              "ttft_p90_seconds": 0.5029210919999798,
+              "tpot_p50_seconds": 0.007287676673228376,
+              "tpot_p90_seconds": 0.008618117370078799,
+              "output_tokens_per_second": 6576.339371659302,
+              "replies_without_text": 0
+            }
+          ]
+        },
+        {
+          "name": "shared",
+          "clients": 32,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.14708374200000662,
+              "p90": 0.1508664659999681
+            },
+            "ttft_p90_seconds": {
+              "median": 0.17222781499998518,
+              "p90": 0.20673652900001116
+            },
+            "tpot_p50_seconds": {
+              "median": 0.00464046075590572,
+              "p90": 0.004664642720472303
+            },
+            "tpot_p90_seconds": {
+              "median": 0.004980549023622282,
+              "p90": 0.005033834661417149
+            },
+            "output_tokens_per_second": {
+              "median": 5532.76445211051,
+              "p90": 5554.3243631854575
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.14852577049998672,
+              "ttft_p90_seconds": 0.16805665700002237,
+              "tpot_p50_seconds": 0.004639426015748002,
+              "tpot_p90_seconds": 0.005002275913385995,
+              "output_tokens_per_second": 5529.127715456895,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.1508664659999681,
+              "ttft_p90_seconds": 0.20673652900001116,
+              "tpot_p50_seconds": 0.00457850403149615,
+              "tpot_p90_seconds": 0.0049372050629921515,
+              "output_tokens_per_second": 5498.3166533073945,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.14473834249997708,
+              "ttft_p90_seconds": 0.16695527000001675,
+              "tpot_p50_seconds": 0.004664642720472303,
+              "tpot_p90_seconds": 0.005033834661417149,
+              "output_tokens_per_second": 5538.2462767886445,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.14708374200000662,
+              "ttft_p90_seconds": 0.17222781499998518,
+              "tpot_p50_seconds": 0.00464046075590572,
+              "tpot_p90_seconds": 0.004947555110236605,
+              "output_tokens_per_second": 5554.3243631854575,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.14456791300000305,
+              "ttft_p90_seconds": 0.17539086499999712,
+              "tpot_p50_seconds": 0.004651997129921108,
+              "tpot_p90_seconds": 0.004980549023622282,
+              "output_tokens_per_second": 5532.76445211051,
+              "replies_without_text": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "engine": "servellm",
+      "test_text": " Berlin. The capital of Italy is Rome. The capital of Spain is Madrid. The capital of Greece is Athens. The capital of the United Kingdom is London.",
+      "points": [
+        {
+          "name": "sweep",
+          "clients": 1,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.020794991000002483,
+              "p90": 0.021060417499995765
+            },
+            "ttft_p90_seconds": {
+              "median": 0.022040918000016063,
+              "p90": 0.02312775600000805
+            },
+            "tpot_p50_seconds": {
+              "median": 0.004284944267716247,
+              "p90": 0.004287275464567232
+            },
+            "tpot_p90_seconds": {
+              "median": 0.004297435551181236,
+              "p90": 0.004334840362205108
+            },
+            "output_tokens_per_second": {
+              "median": 226.3964453996389,
+              "p90": 226.84693473039445
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.02076815049997549,
+              "ttft_p90_seconds": 0.02127301199999465,
+              "tpot_p50_seconds": 0.004284443925196972,
+              "tpot_p90_seconds": 0.004293373692913577,
+              "output_tokens_per_second": 226.54258518667137,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.02036132650002287,
+              "ttft_p90_seconds": 0.022040918000016063,
+              "tpot_p50_seconds": 0.004278588468503668,
+              "tpot_p90_seconds": 0.00428837353543278,
+              "output_tokens_per_second": 226.84693473039445,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.02102780749999056,
+              "ttft_p90_seconds": 0.02312775600000805,
+              "tpot_p50_seconds": 0.004284944267716247,
+              "tpot_p90_seconds": 0.004334840362205108,
+              "output_tokens_per_second": 225.6733475615713,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.021060417499995765,
+              "ttft_p90_seconds": 0.022991593000028843,
+              "tpot_p50_seconds": 0.004285245311023807,
+              "tpot_p90_seconds": 0.004297966960630077,
+              "output_tokens_per_second": 226.13225252480623,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.020794991000002483,
+              "ttft_p90_seconds": 0.021213976000012735,
+              "tpot_p50_seconds": 0.004287275464567232,
+              "tpot_p90_seconds": 0.004297435551181236,
+              "output_tokens_per_second": 226.3964453996389,
+              "replies_without_text": 0
+            }
+          ]
+        },
+        {
+          "name": "sweep",
+          "clients": 8,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.09148328900002412,
+              "p90": 0.0919321684999943
+            },
+            "ttft_p90_seconds": {
+              "median": 0.093435621000026,
+              "p90": 0.09444741400000112
+            },
+            "tpot_p50_seconds": {
+              "median": 0.005417621047244198,
+              "p90": 0.005429718566929081
+            },
+            "tpot_p90_seconds": {
+              "median": 0.005888303543306983,
+              "p90": 0.005902302338582347
+            },
+            "output_tokens_per_second": {
+              "median": 1312.8475372821122,
+              "p90": 1314.3088694632659
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.09181722099998524,
+              "ttft_p90_seconds": 0.0931910749999929,
+              "tpot_p50_seconds": 0.005417621047244198,
+              "tpot_p90_seconds": 0.00589375127559042,
+              "output_tokens_per_second": 1311.9122209064797,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.09114452449998112,
+              "ttft_p90_seconds": 0.093435621000026,
+              "tpot_p50_seconds": 0.005410336602362196,
+              "tpot_p90_seconds": 0.005884357039369786,
+              "output_tokens_per_second": 1314.3088694632659,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.09105336749999537,
+              "ttft_p90_seconds": 0.09260865100003457,
+              "tpot_p50_seconds": 0.005422791720472406,
+              "tpot_p90_seconds": 0.005888303543306983,
+              "output_tokens_per_second": 1312.8475372821122,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.09148328900002412,
+              "ttft_p90_seconds": 0.09366011900004878,
+              "tpot_p50_seconds": 0.005408631240157554,
+              "tpot_p90_seconds": 0.005883631755905102,
+              "output_tokens_per_second": 1313.3005334259137,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.0919321684999943,
+              "ttft_p90_seconds": 0.09444741400000112,
+              "tpot_p50_seconds": 0.005429718566929081,
+              "tpot_p90_seconds": 0.005902302338582347,
+              "output_tokens_per_second": 1308.5097963124276,
+              "replies_without_text": 0
+            }
+          ]
+        },
+        {
+          "name": "sweep",
+          "clients": 32,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.16266110399999434,
+              "p90": 0.1632473065000113
+            },
+            "ttft_p90_seconds": {
+              "median": 0.2596049560000324,
+              "p90": 0.34920275999996875
+            },
+            "tpot_p50_seconds": {
+              "median": 0.0093400676614173,
+              "p90": 0.009369643267716601
+            },
+            "tpot_p90_seconds": {
+              "median": 0.009758667968504045,
+              "p90": 0.00978045701574779
+            },
+            "output_tokens_per_second": {
+              "median": 3024.377495291206,
+              "p90": 3055.929392942386
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.1632473065000113,
+              "ttft_p90_seconds": 0.2600474939999913,
+              "tpot_p50_seconds": 0.009369643267716601,
+              "tpot_p90_seconds": 0.00978045701574779,
+              "output_tokens_per_second": 3024.377495291206,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.16266110399999434,
+              "ttft_p90_seconds": 0.25735341999995853,
+              "tpot_p50_seconds": 0.009350733244094439,
+              "tpot_p90_seconds": 0.00976549306299184,
+              "output_tokens_per_second": 3019.94562310686,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.1630987089999678,
+              "ttft_p90_seconds": 0.25553422400003,
+              "tpot_p50_seconds": 0.00927400958267717,
+              "tpot_p90_seconds": 0.009656824385826697,
+              "output_tokens_per_second": 3051.537114561164,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.1621210074999908,
+              "ttft_p90_seconds": 0.34920275999996875,
+              "tpot_p50_seconds": 0.0093400676614173,
+              "tpot_p90_seconds": 0.009758667968504045,
+              "output_tokens_per_second": 2990.67123339245,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.1613943765000272,
+              "ttft_p90_seconds": 0.2596049560000324,
+              "tpot_p50_seconds": 0.009243955003936918,
+              "tpot_p90_seconds": 0.009655976881889922,
+              "output_tokens_per_second": 3055.929392942386,
+              "replies_without_text": 0
+            }
+          ]
+        },
+        {
+          "name": "sweep",
+          "clients": 64,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.17021770300002004,
+              "p90": 0.1743935810000039
+            },
+            "ttft_p90_seconds": {
+              "median": 0.4893324029999917,
+              "p90": 0.4942043940000076
+            },
+            "tpot_p50_seconds": {
+              "median": 0.014097758287401643,
+              "p90": 0.014286611326771594
+            },
+            "tpot_p90_seconds": {
+              "median": 0.014507571622046961,
+              "p90": 0.014575603692913401
+            },
+            "output_tokens_per_second": {
+              "median": 4131.366329591526,
+              "p90": 4173.910046847609
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.1743935810000039,
+              "ttft_p90_seconds": 0.4942043940000076,
+              "tpot_p50_seconds": 0.014286611326771594,
+              "tpot_p90_seconds": 0.01448195961417354,
+              "output_tokens_per_second": 4094.876208827418,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.1702524350000374,
+              "ttft_p90_seconds": 0.4908211059999985,
+              "tpot_p50_seconds": 0.014097758287401643,
+              "tpot_p90_seconds": 0.014507571622046961,
+              "output_tokens_per_second": 4131.366329591526,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.17021770300002004,
+              "ttft_p90_seconds": 0.4877749219999714,
+              "tpot_p50_seconds": 0.014145545437007892,
+              "tpot_p90_seconds": 0.014556718598424867,
+              "output_tokens_per_second": 4130.8198198514265,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.16968739699998991,
+              "ttft_p90_seconds": 0.48894168499998614,
+              "tpot_p50_seconds": 0.01405706911417337,
+              "tpot_p90_seconds": 0.014127199755905156,
+              "output_tokens_per_second": 4173.910046847609,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.17006201800001008,
+              "ttft_p90_seconds": 0.4893324029999917,
+              "tpot_p50_seconds": 0.014065651846456962,
+              "tpot_p90_seconds": 0.014575603692913401,
+              "output_tokens_per_second": 4137.686231424463,
+              "replies_without_text": 0
+            }
+          ]
+        },
+        {
+          "name": "shared",
+          "clients": 32,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.06156080750000115,
+              "p90": 0.06304299150002635
+            },
+            "ttft_p90_seconds": {
+              "median": 0.11781726099997059,
+              "p90": 0.12037462600000026
+            },
+            "tpot_p50_seconds": {
+              "median": 0.009102754122047254,
+              "p90": 0.009119687074803283
+            },
+            "tpot_p90_seconds": {
+              "median": 0.009190821543306919,
+              "p90": 0.009719469433070936
+            },
+            "output_tokens_per_second": {
+              "median": 3347.911735018269,
+              "p90": 3359.651908040675
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.060903994999989663,
+              "ttft_p90_seconds": 0.11616101399999934,
+              "tpot_p50_seconds": 0.009075397496063242,
+              "tpot_p90_seconds": 0.009157970866142012,
+              "output_tokens_per_second": 3359.651908040675,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.06156080750000115,
+              "ttft_p90_seconds": 0.11781726099997059,
+              "tpot_p50_seconds": 0.009104895877952927,
+              "tpot_p90_seconds": 0.009210578850393732,
+              "output_tokens_per_second": 3347.911735018269,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.06238197650000643,
+              "ttft_p90_seconds": 0.12037462600000026,
+              "tpot_p50_seconds": 0.009102754122047254,
+              "tpot_p90_seconds": 0.009190821543306919,
+              "output_tokens_per_second": 3343.980736176037,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.06304299150002635,
+              "ttft_p90_seconds": 0.12006820400000606,
+              "tpot_p50_seconds": 0.009119687074803283,
+              "tpot_p90_seconds": 0.009719469433070936,
+              "output_tokens_per_second": 3288.081255536,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.06068097400000738,
+              "ttft_p90_seconds": 0.11315984000003709,
+              "tpot_p50_seconds": 0.009098290125984124,
+              "tpot_p90_seconds": 0.009145585574803078,
+              "output_tokens_per_second": 3356.678350391078,
+              "replies_without_text": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "engine": "vllm",
+      "test_text": " Berlin. The capital of Italy is Rome. The capital of Spain is Madrid. The capital of the United Kingdom is London. The capital of the United States is",
+      "points": [
+        {
+          "name": "sweep",
+          "clients": 1,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.015880301499976213,
+              "p90": 0.016659914499996376
+            },
+            "ttft_p90_seconds": {
+              "median": 0.016233225000064522,
+              "p90": 0.017134120000037
+            },
+            "tpot_p50_seconds": {
+              "median": 0.0031411589842518448,
+              "p90": 0.0031460896535435937
+            },
+            "tpot_p90_seconds": {
+              "median": 0.0031460280078740976,
+              "p90": 0.003162601685039053
+            },
+            "output_tokens_per_second": {
+              "median": 308.60393874956094,
+              "p90": 308.9511406261845
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.01595646749996149,
+              "ttft_p90_seconds": 0.016064138000047024,
+              "tpot_p50_seconds": 0.0031367840433072017,
+              "tpot_p90_seconds": 0.0031396354488185717,
+              "output_tokens_per_second": 308.9511406261845,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.016659914499996376,
+              "ttft_p90_seconds": 0.017134120000037,
+              "tpot_p50_seconds": 0.0031411589842518448,
+              "tpot_p90_seconds": 0.003162601685039053,
+              "output_tokens_per_second": 307.51327656740574,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.015586372499967638,
+              "ttft_p90_seconds": 0.016233225000064522,
+              "tpot_p50_seconds": 0.003142038224409607,
+              "tpot_p90_seconds": 0.0031460280078740976,
+              "output_tokens_per_second": 308.60393874956094,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.015342695499953152,
+              "ttft_p90_seconds": 0.01599193100003049,
+              "tpot_p50_seconds": 0.003138442543307451,
+              "tpot_p90_seconds": 0.0031447597795273025,
+              "output_tokens_per_second": 308.93217709439466,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.015880301499976213,
+              "ttft_p90_seconds": 0.016723378999927263,
+              "tpot_p50_seconds": 0.0031460896535435937,
+              "tpot_p90_seconds": 0.003148886165354628,
+              "output_tokens_per_second": 308.0403171662245,
+              "replies_without_text": 0
+            }
+          ]
+        },
+        {
+          "name": "sweep",
+          "clients": 8,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.05560230349999529,
+              "p90": 0.05747527300002275
+            },
+            "ttft_p90_seconds": {
+              "median": 0.0730943840000009,
+              "p90": 0.07417086800001016
+            },
+            "tpot_p50_seconds": {
+              "median": 0.0036397260590555433,
+              "p90": 0.0036812841850395826
+            },
+            "tpot_p90_seconds": {
+              "median": 0.0038392423307082777,
+              "p90": 0.003847241409448722
+            },
+            "output_tokens_per_second": {
+              "median": 1970.3491318197912,
+              "p90": 1970.4520648939142
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.05747527300002275,
+              "ttft_p90_seconds": 0.07346900899995035,
+              "tpot_p50_seconds": 0.0036485590393698386,
+              "tpot_p90_seconds": 0.0038422798582675075,
+              "output_tokens_per_second": 1963.7284945110623,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.047245352500056015,
+              "ttft_p90_seconds": 0.0730943840000009,
+              "tpot_p50_seconds": 0.0036812841850395826,
+              "tpot_p90_seconds": 0.0038375843543303565,
+              "output_tokens_per_second": 1970.4520648939142,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.054140932999985125,
+              "ttft_p90_seconds": 0.07417086800001016,
+              "tpot_p50_seconds": 0.0036250104488189435,
+              "tpot_p90_seconds": 0.003847241409448722,
+              "output_tokens_per_second": 1970.3491318197912,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.05560230349999529,
+              "ttft_p90_seconds": 0.07173680500000046,
+              "tpot_p50_seconds": 0.0036260092401574893,
+              "tpot_p90_seconds": 0.0038328398582670284,
+              "output_tokens_per_second": 1970.3670676039012,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.05685983649999571,
+              "ttft_p90_seconds": 0.07235286599996016,
+              "tpot_p50_seconds": 0.0036397260590555433,
+              "tpot_p90_seconds": 0.0038392423307082777,
+              "output_tokens_per_second": 1967.2504904348257,
+              "replies_without_text": 0
+            }
+          ]
+        },
+        {
+          "name": "sweep",
+          "clients": 32,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.1464379340000619,
+              "p90": 0.1518220714999643
+            },
+            "ttft_p90_seconds": {
+              "median": 0.21676889699995172,
+              "p90": 0.22911178799995469
+            },
+            "tpot_p50_seconds": {
+              "median": 0.005319411637795,
+              "p90": 0.005358054129921465
+            },
+            "tpot_p90_seconds": {
+              "median": 0.005971229409448903,
+              "p90": 0.006030062937007305
+            },
+            "output_tokens_per_second": {
+              "median": 4949.309479827,
+              "p90": 4964.659984231046
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.13297397249993992,
+              "ttft_p90_seconds": 0.21676889699995172,
+              "tpot_p50_seconds": 0.00533925294488149,
+              "tpot_p90_seconds": 0.005962495818897785,
+              "output_tokens_per_second": 4964.659984231046,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.1518220714999643,
+              "ttft_p90_seconds": 0.2270323230000031,
+              "tpot_p50_seconds": 0.005254401070865564,
+              "tpot_p90_seconds": 0.005969613606299125,
+              "output_tokens_per_second": 4952.0077576636295,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.13433989850000216,
+              "ttft_p90_seconds": 0.20327910799994697,
+              "tpot_p50_seconds": 0.005358054129921465,
+              "tpot_p90_seconds": 0.005971229409448903,
+              "output_tokens_per_second": 4949.309479827,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.15018866650001428,
+              "ttft_p90_seconds": 0.22911178799995469,
+              "tpot_p50_seconds": 0.00530703675984232,
+              "tpot_p90_seconds": 0.005986072220472253,
+              "output_tokens_per_second": 4934.048601495426,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.1464379340000619,
+              "ttft_p90_seconds": 0.20170549900001333,
+              "tpot_p50_seconds": 0.005319411637795,
+              "tpot_p90_seconds": 0.006030062937007305,
+              "output_tokens_per_second": 4937.674113569472,
+              "replies_without_text": 0
+            }
+          ]
+        },
+        {
+          "name": "sweep",
+          "clients": 64,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.19707518249998657,
+              "p90": 0.22705195050002658
+            },
+            "ttft_p90_seconds": {
+              "median": 0.3765055349999784,
+              "p90": 0.3767529880000211
+            },
+            "tpot_p50_seconds": {
+              "median": 0.007976022657480038,
+              "p90": 0.0081521878464565
+            },
+            "tpot_p90_seconds": {
+              "median": 0.008737367220472216,
+              "p90": 0.008803178102362034
+            },
+            "output_tokens_per_second": {
+              "median": 6639.517226583738,
+              "p90": 6672.865237426239
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.22705195050002658,
+              "ttft_p90_seconds": 0.37403433200006475,
+              "tpot_p50_seconds": 0.007848219220472033,
+              "tpot_p90_seconds": 0.008635236622046615,
+              "output_tokens_per_second": 6672.865237426239,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.19707518249998657,
+              "ttft_p90_seconds": 0.37423432699995374,
+              "tpot_p50_seconds": 0.007976022657480038,
+              "tpot_p90_seconds": 0.008737367220472216,
+              "output_tokens_per_second": 6648.551173214372,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.19301952049994497,
+              "ttft_p90_seconds": 0.37663207800005694,
+              "tpot_p50_seconds": 0.0081521878464565,
+              "tpot_p90_seconds": 0.008696746094487685,
+              "output_tokens_per_second": 6639.517226583738,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.22480145250000305,
+              "ttft_p90_seconds": 0.3765055349999784,
+              "tpot_p50_seconds": 0.007840940925196865,
+              "tpot_p90_seconds": 0.008774636740156886,
+              "output_tokens_per_second": 6637.405212329245,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.19327097750004896,
+              "ttft_p90_seconds": 0.3767529880000211,
+              "tpot_p50_seconds": 0.008075658688975938,
+              "tpot_p90_seconds": 0.008803178102362034,
+              "output_tokens_per_second": 6627.179555971175,
+              "replies_without_text": 0
+            }
+          ]
+        },
+        {
+          "name": "shared",
+          "clients": 32,
+          "summary": {
+            "ttft_p50_seconds": {
+              "median": 0.06995139449998078,
+              "p90": 0.07061013349999712
+            },
+            "ttft_p90_seconds": {
+              "median": 0.08250154899997142,
+              "p90": 0.08441861400001471
+            },
+            "tpot_p50_seconds": {
+              "median": 0.004749591748031979,
+              "p90": 0.0047533732637794306
+            },
+            "tpot_p90_seconds": {
+              "median": 0.004873623165353569,
+              "p90": 0.004895010070866221
+            },
+            "output_tokens_per_second": {
+              "median": 6077.678625781935,
+              "p90": 6092.712269341626
+            },
+            "replies_without_text": {
+              "median": 0,
+              "p90": 0
+            }
+          },
+          "runs": [
+            {
+              "ttft_p50_seconds": 0.07008934250001175,
+              "ttft_p90_seconds": 0.0799685929999896,
+              "tpot_p50_seconds": 0.004751585736220849,
+              "tpot_p90_seconds": 0.0048616445196847866,
+              "output_tokens_per_second": 6092.712269341626,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.06758401750005305,
+              "ttft_p90_seconds": 0.08128671899999063,
+              "tpot_p50_seconds": 0.004739781606299027,
+              "tpot_p90_seconds": 0.004873623165353569,
+              "output_tokens_per_second": 6082.6269698066535,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.06995139449998078,
+              "ttft_p90_seconds": 0.08441861400001471,
+              "tpot_p50_seconds": 0.0047533732637794306,
+              "tpot_p90_seconds": 0.004845804181102929,
+              "output_tokens_per_second": 6077.678625781935,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.06867286000004924,
+              "ttft_p90_seconds": 0.08434692699995594,
+              "tpot_p50_seconds": 0.004749591748031979,
+              "tpot_p90_seconds": 0.004895010070866221,
+              "output_tokens_per_second": 6074.034053619558,
+              "replies_without_text": 0
+            },
+            {
+              "ttft_p50_seconds": 0.07061013349999712,
+              "ttft_p90_seconds": 0.08250154899997142,
+              "tpot_p50_seconds": 0.004738055358268054,
+              "tpot_p90_seconds": 0.004885863385827114,
+              "output_tokens_per_second": 6041.65328991192,
+              "replies_without_text": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": []
+}
