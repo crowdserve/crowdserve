@@ -5,6 +5,7 @@ import pytest
 import torch
 from test_engine import concurrent_prompts, make_engine
 from test_generation import IdTokenizer
+from test_prompt_attention import random_prompts
 from test_sampling import replace_sampling
 from test_step_attention import make_step
 from transformers import AutoModelForCausalLM
@@ -21,14 +22,20 @@ from servellm.tokenizer import Tokenizer
 pytestmark = pytest.mark.gpu
 
 
+def tensors_to_cuda(record):
+    moved = {
+        field.name: getattr(record, field.name).cuda()
+        for field in fields(record)
+        if isinstance(getattr(record, field.name), torch.Tensor)
+    }
+    return replace(record, **moved)
+
+
 def to_cuda(step):
     q, key_cache, value_cache, metadata = step
-    moved = {
-        field.name: getattr(metadata, field.name).cuda()
-        for field in fields(metadata)
-        if isinstance(getattr(metadata, field.name), torch.Tensor)
-    }
-    return q.cuda(), key_cache.cuda(), value_cache.cuda(), replace(metadata, **moved)
+    groups = [tensors_to_cuda(group) for group in metadata.prompt_groups]
+    metadata = replace(tensors_to_cuda(metadata), prompt_groups=groups)
+    return q.cuda(), key_cache.cuda(), value_cache.cuda(), metadata
 
 
 def check_kernel(context_lens, seed, heads, head_dim, dtype, scale=None):
@@ -72,6 +79,18 @@ def test_mixed_step_matches_reference(dtype):
     )
     actual = kernels.step_attention(q, key_cache, value_cache, metadata, 0.125)
     expected = paged_attention(q.float(), key_cache.float(), value_cache.float(), metadata, 0.125)
+    atol = 2e-4 if dtype == torch.float32 else 2e-2
+    torch.testing.assert_close(actual.float(), expected, rtol=0, atol=atol)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+@pytest.mark.parametrize("seed", range(10))
+def test_prompt_groups_match_reference_on_random_batches(seed, dtype):
+    step = to_cuda(make_step(*random_prompts(seed), seed, (14, 2), 64, dtype))
+    q, key_cache, value_cache, metadata = step
+    actual = kernels.step_attention(q, key_cache, value_cache, metadata, 0.125)
+    expected = paged_attention(q.float(), key_cache.float(), value_cache.float(), metadata, 0.125)
+    assert actual.dtype == dtype
     atol = 2e-4 if dtype == torch.float32 else 2e-2
     torch.testing.assert_close(actual.float(), expected, rtol=0, atol=atol)
 

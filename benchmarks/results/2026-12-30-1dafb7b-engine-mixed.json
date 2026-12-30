@@ -1,0 +1,209 @@
+{
+  "environment": {
+    "commit": "1dafb7b",
+    "date": "2026-12-30",
+    "device": "cuda",
+    "gpu": "NVIDIA A10",
+    "driver": "620.70.10",
+    "cuda": "13.2",
+    "cpu": "GenuineIntel family 6 model 106",
+    "pytorch": "2.16.0+cu132",
+    "triton": "3.9.0",
+    "python": "3.11.12",
+    "platform": "Linux-4.19.0-gvisor-x86_64-with-glibc2.36",
+    "config": {
+      "model_id": "Qwen/Qwen2.5-0.5B-Instruct",
+      "revision": "main",
+      "device": "cuda",
+      "dtype": "bfloat16",
+      "max_model_len": 4096,
+      "block_size": 16,
+      "gpu_memory_fraction": 0.85,
+      "num_blocks": null,
+      "max_num_batched_tokens": 4096,
+      "max_num_seqs": 64,
+      "enable_prefix_caching": true,
+      "enable_reply_caching": false,
+      "enable_cuda_graphs": true,
+      "enable_shared_replies": true,
+      "seed": 0
+    }
+  },
+  "options": {
+    "warmup_runs": 3,
+    "runs": 5,
+    "seed": 0,
+    "concurrency": [
+      1,
+      8,
+      32,
+      64
+    ],
+    "requests_per_client": 4,
+    "prompt_tokens": 512,
+    "output_tokens": 128,
+    "mixed_concurrency": 32,
+    "long_prompt_tokens": 2048,
+    "prefix_tokens": 1024,
+    "own_tokens": 64,
+    "prefix_output_tokens": 16,
+    "prefix_requests": 16,
+    "pressure_requests": 128,
+    "pressure_blocks": 512,
+    "concurrent_requests": 32
+  },
+  "mixed": {
+    "concurrency": 32,
+    "p99_gap_over_median": 8.93859657555097,
+    "asks_for_chunked_prefill": true,
+    "summary": {
+      "ttft_p50_seconds": {
+        "median": 0.07178711249999736,
+        "p90": 0.07208697649999962
+      },
+      "ttft_p90_seconds": {
+        "median": 0.6887601540000006,
+        "p90": 0.6923541700000015
+      },
+      "tpot_p50_seconds": {
+        "median": 0.0155330250511811,
+        "p90": 0.015601128807086657
+      },
+      "tpot_p90_seconds": {
+        "median": 0.015579920984251988,
+        "p90": 0.015624775952755998
+      },
+      "token_gap_p50_seconds": {
+        "median": 0.008113554000004797,
+        "p90": 0.008139896999999507
+      },
+      "token_gap_p99_seconds": {
+        "median": 0.07252378599999076,
+        "p90": 0.07269917999999365
+      },
+      "output_tokens_per_second": {
+        "median": 1985.3909928491512,
+        "p90": 2003.1229001446425
+      },
+      "prompt_tokens": {
+        "median": 163840,
+        "p90": 163840
+      },
+      "hit_rate": {
+        "median": 0.0,
+        "p90": 0.0
+      },
+      "prefix_cache_queries": {
+        "median": 128,
+        "p90": 128
+      },
+      "prefix_cache_hits": {
+        "median": 0,
+        "p90": 0
+      },
+      "reused_tokens": {
+        "median": 0,
+        "p90": 0
+      },
+      "num_evictions": {
+        "median": 0,
+        "p90": 0
+      },
+      "num_preemptions": {
+        "median": 0,
+        "p90": 0
+      },
+      "peak_gpu_memory_bytes": {
+        "median": 20167836672,
+        "p90": 20167836672
+      }
+    },
+    "runs": [
+      {
+        "ttft_p50_seconds": 0.07116886550000245,
+        "ttft_p90_seconds": 0.6818832189999995,
+        "tpot_p50_seconds": 0.015380837047244088,
+        "tpot_p90_seconds": 0.015443273834645643,
+        "token_gap_p50_seconds": 0.008044082999994373,
+        "token_gap_p99_seconds": 0.07232192699999729,
+        "output_tokens_per_second": 2003.1229001446425,
+        "prompt_tokens": 163840,
+        "hit_rate": 0.0,
+        "prefix_cache_queries": 128,
+        "prefix_cache_hits": 0,
+        "reused_tokens": 0,
+        "num_evictions": 0,
+        "num_preemptions": 0,
+        "peak_gpu_memory_bytes": 20167836672
+      },
+      {
+        "ttft_p50_seconds": 0.07139557250000195,
+        "ttft_p90_seconds": 0.6911108099999979,
+        "tpot_p50_seconds": 0.015467170173228358,
+        "tpot_p90_seconds": 0.015508460858267709,
+        "token_gap_p50_seconds": 0.008074950999997554,
+        "token_gap_p99_seconds": 0.07269917999999365,
+        "output_tokens_per_second": 1993.2104764478909,
+        "prompt_tokens": 163840,
+        "hit_rate": 0.0,
+        "prefix_cache_queries": 128,
+        "prefix_cache_hits": 0,
+        "reused_tokens": 0,
+        "num_evictions": 0,
+        "num_preemptions": 0,
+        "peak_gpu_memory_bytes": 20167836672
+      },
+      {
+        "ttft_p50_seconds": 0.07208697649999962,
+        "ttft_p90_seconds": 0.6887601540000006,
+        "tpot_p50_seconds": 0.0155330250511811,
+        "tpot_p90_seconds": 0.015593520456692956,
+        "token_gap_p50_seconds": 0.008123410000003162,
+        "token_gap_p99_seconds": 0.07258558699999185,
+        "output_tokens_per_second": 1984.744855881583,
+        "prompt_tokens": 163840,
+        "hit_rate": 0.0,
+        "prefix_cache_queries": 128,
+        "prefix_cache_hits": 0,
+        "reused_tokens": 0,
+        "num_evictions": 0,
+        "num_preemptions": 0,
+        "peak_gpu_memory_bytes": 20167836672
+      },
+      {
+        "ttft_p50_seconds": 0.07178711249999736,
+        "ttft_p90_seconds": 0.6874331380000029,
+        "tpot_p50_seconds": 0.015539133295275662,
+        "tpot_p90_seconds": 0.015579920984251988,
+        "token_gap_p50_seconds": 0.008113554000004797,
+        "token_gap_p99_seconds": 0.07252378599999076,
+        "output_tokens_per_second": 1985.3909928491512,
+        "prompt_tokens": 163840,
+        "hit_rate": 0.0,
+        "prefix_cache_queries": 128,
+        "prefix_cache_hits": 0,
+        "reused_tokens": 0,
+        "num_evictions": 0,
+        "num_preemptions": 0,
+        "peak_gpu_memory_bytes": 20167836672
+      },
+      {
+        "ttft_p50_seconds": 0.07192498599999197,
+        "ttft_p90_seconds": 0.6923541700000015,
+        "tpot_p50_seconds": 0.015601128807086657,
+        "tpot_p90_seconds": 0.015624775952755998,
+        "token_gap_p50_seconds": 0.008139896999999507,
+        "token_gap_p99_seconds": 0.07231266600000197,
+        "output_tokens_per_second": 1977.9188268881126,
+        "prompt_tokens": 163840,
+        "hit_rate": 0.0,
+        "prefix_cache_queries": 128,
+        "prefix_cache_hits": 0,
+        "reused_tokens": 0,
+        "num_evictions": 0,
+        "num_preemptions": 0,
+        "peak_gpu_memory_bytes": 20167836672
+      }
+    ]
+  }
+}

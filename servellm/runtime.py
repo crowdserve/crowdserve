@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
@@ -14,6 +14,8 @@ if TYPE_CHECKING:
     from servellm.model.llama import LlamaModel
 
 BLOCK_SIZE = 16
+MAX_GROUP_KEYS = 32_768
+MAX_GROUP_PAIRS = 4_194_304
 
 
 class BlockTableSource(Protocol):
@@ -44,6 +46,25 @@ class SchedulerOutput:
 
 
 @dataclass
+class PromptGroup:
+    """Prompts of similar length that share one attention call, padded to the same size.
+
+    queries: int64 [rows, longest query], the token in each place; padding repeats the last token.
+    blocks: int64 [rows, most blocks], the physical blocks; padding repeats the first block.
+    mask: bool [rows, 1, longest query, most blocks * block_size], True where a token sees a key.
+    tokens, places: int64 [N], the group's real tokens, and where they are in the flattened queries.
+
+    Tokens are counted from the first token after the decode rows.
+    """
+
+    queries: torch.Tensor
+    blocks: torch.Tensor
+    mask: torch.Tensor
+    tokens: torch.Tensor
+    places: torch.Tensor
+
+
+@dataclass
 class AttentionMetadata:
     query_start_loc: torch.Tensor
     context_lens: torch.Tensor
@@ -51,6 +72,7 @@ class AttentionMetadata:
     slot_mapping: torch.Tensor
     block_size: int
     num_decode_requests: int = 0
+    prompt_groups: list[PromptGroup] = field(default_factory=list)
 
 
 def build_batch(
@@ -192,6 +214,60 @@ def build_batch(
     )
 
 
+def split_into_groups(query_lens: list[int], key_lens: list[int]) -> list[list[int]]:
+    """Rows for each attention call: similar lengths together, within the two size limits."""
+    groups: list[list[int]] = []
+    most_keys = 0
+    for row in sorted(range(len(query_lens)), key=lambda row: (query_lens[row], key_lens[row])):
+        most_keys = max(most_keys, key_lens[row])
+        keys = (len(groups[-1]) + 1) * most_keys if groups else 0
+        if groups and keys <= MAX_GROUP_KEYS and keys * query_lens[row] <= MAX_GROUP_PAIRS:
+            groups[-1].append(row)
+        else:
+            groups.append([row])
+            most_keys = key_lens[row]
+    return groups
+
+
+def group_prompts(
+    scheduler_output: SchedulerOutput,
+    num_decode_requests: int,
+    device: str | torch.device,
+    block_size: int,
+) -> list[PromptGroup]:
+    """Pad the rows after the decode rows into groups, once per step for all layers."""
+    first = num_decode_requests
+    starts = scheduler_output.query_start_loc[first:-1].astype(np.int64) - first
+    query_lens = np.diff(scheduler_output.query_start_loc)[first:].astype(np.int64)
+    context_lens = scheduler_output.context_lens[first:].astype(np.int64)
+    block_tables = scheduler_output.block_tables[first:].astype(np.int64)
+    num_blocks = -(-context_lens // block_size)
+
+    groups = []
+    for rows in split_into_groups(query_lens.tolist(), (num_blocks * block_size).tolist()):
+        places = np.arange(query_lens[rows].max())
+        real = places < query_lens[rows, None]
+        queries = starts[rows, None] + np.minimum(places, query_lens[rows, None] - 1)
+
+        columns = np.arange(num_blocks[rows].max())
+        tables = block_tables[rows][:, columns]
+        blocks = np.where(columns < num_blocks[rows, None], tables, tables[:, :1])
+
+        last_seen = (context_lens - query_lens)[rows, None] + places
+        keys = torch.arange(len(columns) * block_size, device=device)
+
+        groups.append(
+            PromptGroup(
+                queries=torch.from_numpy(queries).to(device),
+                blocks=torch.from_numpy(blocks).to(device),
+                mask=keys <= torch.from_numpy(last_seen).to(device)[:, None, :, None],
+                tokens=torch.from_numpy(queries[real]).to(device),
+                places=torch.from_numpy(np.flatnonzero(real)).to(device),
+            )
+        )
+    return groups
+
+
 def to_model_inputs(
     scheduler_output: SchedulerOutput,
     device: str | torch.device,
@@ -215,6 +291,7 @@ def to_model_inputs(
         slot_mapping=torch.from_numpy(scheduler_output.slot_mapping).to(device),
         block_size=block_size,
         num_decode_requests=num_decode_requests,
+        prompt_groups=group_prompts(scheduler_output, num_decode_requests, device, block_size),
     )
 
     return input_ids, positions, metadata

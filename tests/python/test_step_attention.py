@@ -77,7 +77,7 @@ def test_empty_step_has_no_decode_rows():
     ("query_lens", "kernel_rows"),
     [([1, 1, 1], 3), ([1, 1, 5, 7], 2), ([1, 3, 1], 1), ([6, 2], None)],
 )
-def test_kernel_gets_decode_rows_and_reference_the_rest(monkeypatch, query_lens, kernel_rows):
+def test_kernel_gets_the_decode_rows_only(monkeypatch, query_lens, kernel_rows):
     calls = []
 
     def kernel(q, key_cache, value_cache, metadata, scale):

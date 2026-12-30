@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import torch
 
+from servellm.kernels.prompt_attention import prompt_attention
 from servellm.kernels.reference import paged_attention
 from servellm.runtime import AttentionMetadata
 
@@ -149,11 +150,11 @@ def step_attention(
     metadata: AttentionMetadata,
     scale: float,
 ) -> torch.Tensor:
-    """Attention for one step: the kernel for the leading decode rows, the reference for the rest."""
+    """Attention for one step: the leading decode rows together, then the prompts in groups."""
     n = metadata.num_decode_requests
 
-    if n == 0 or not _can_use_kernel(q):
-        return paged_attention(q, key_cache, value_cache, metadata, scale)
+    if n == 0:
+        return prompt_attention(q, key_cache, value_cache, metadata.prompt_groups, scale)
 
     decode = replace(
         metadata,
@@ -161,21 +162,16 @@ def step_attention(
         context_lens=metadata.context_lens[:n],
         block_tables=metadata.block_tables[:n],
         slot_mapping=metadata.slot_mapping[:n],
+        prompt_groups=[],
     )
-    output = triton_paged_attention_decode(q[:n], key_cache, value_cache, decode, scale)
+    attention = triton_paged_attention_decode if _can_use_kernel(q) else paged_attention
+    output = attention(q[:n], key_cache, value_cache, decode, scale)
 
     if n == metadata.context_lens.numel():
         return output
 
-    prefill = replace(
-        metadata,
-        query_start_loc=metadata.query_start_loc[n:] - n,
-        context_lens=metadata.context_lens[n:],
-        block_tables=metadata.block_tables[n:],
-        slot_mapping=metadata.slot_mapping[n:],
-        num_decode_requests=0,
-    )
-    return torch.cat([output, paged_attention(q[n:], key_cache, value_cache, prefill, scale)])
+    prompts = prompt_attention(q[n:], key_cache, value_cache, metadata.prompt_groups, scale)
+    return torch.cat([output, prompts])
 
 
 def _can_use_kernel(q: torch.Tensor) -> bool:
