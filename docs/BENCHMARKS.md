@@ -131,7 +131,7 @@ The crowd is the same as above, in a separate run with 3 repeats. "Own lengths" 
 
 By our rule from before the run, one side is faster only if the medians differ by at least 10% and the repeats do not overlap:
 
-- **Exactly equal requests: the proxy wins**, in front of all three engines. With one question it is done 43% sooner than shared replies in front of CrowdServe itself, and 59% sooner in front of vLLM.
+- **Exactly equal requests: the proxy wins**, in front of all three engines. With one question it is done 43% sooner than shared replies in front of CrowdServe itself, and 58% sooner in front of vLLM.
 - **Own lengths: shared replies win on the same engine**, 2.8 times as fast with one question and 4.3 times with 20. The proxy can only merge requests that happen to have the same length too. Against vLLM behind the proxy they are level in both cases. With 20 questions they are also level with vLLM alone.
 
 Why does the proxy win on the same engine? With one question it is ahead by 0.47 s, and 0.42 s of that have passed when the first token arrives (TTFT p50 56 ms against 472 ms). With shared replies the server still reads all 256 requests and turns each prompt into tokens, one after another, before the engine can see that they are equal. The proxy compares bytes and passes on one request.
