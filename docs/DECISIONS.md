@@ -50,6 +50,10 @@ The idea of answering equal requests together is not new. HTTP caches call it re
 
 Before the final benchmark we decided that sharing stays on by default only if it makes the time per token at most 2% slower for users who have nothing to share. The result was 2.2%. That is less than the difference between two starts of the same server, so the real cost may be smaller. We follow the rule anyway: a rule that is changed after seeing the result is not a rule.
 
+## The model decides the default temperature
+
+The OpenAI API uses temperature 1 when a request does not set one. A model this small then picks an unlikely token now and then, and the rest of the reply follows it into nonsense. So the server takes the defaults for `temperature`, `top_p` and `top_k` from the `generation_config.json` that comes with the model. The file also recommends a repetition penalty of 1.1, which the engine does not support. The benchmarks always set temperature 0 and are not affected.
+
 ## Reply caching is off by default
 
 `--reply-caching` halves the prompt tokens that are computed in a chat of five turns. The first token still does not come sooner, because computing a few hundred tokens takes only milliseconds with a model this small. We expect a benefit with larger models, but have not measured it.

@@ -1,8 +1,11 @@
+import json
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import torch
 
 GREEDY_BELOW_TEMPERATURE = 1e-5
+RECOMMENDED = ("temperature", "top_p", "top_k")
 
 
 @dataclass
@@ -16,6 +19,15 @@ class SamplingParams:
     stop: list[str] = field(default_factory=list)
     seed: int | None = None
     ignore_eos: bool = False
+
+
+def recommended_sampling(model_dir: str) -> SamplingParams:
+    """The settings that the authors of the model recommend in `generation_config.json`."""
+    path = Path(model_dir) / "generation_config.json"
+    config = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    return SamplingParams(
+        **{name: config[name] for name in RECOMMENDED if config.get(name) is not None}
+    )
 
 
 def is_greedy(params: SamplingParams) -> bool:

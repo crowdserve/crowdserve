@@ -1,6 +1,7 @@
 import asyncio
 import http.client
 import json
+import shutil
 import socket
 import subprocess
 import sys
@@ -410,6 +411,25 @@ def test_bad_fields(server, fields, code):
         assert set(body["error"]) == {"message", "type", "code"}
         assert body["error"]["type"] == "invalid_request_error"
         assert body["error"]["code"] == code
+
+
+def test_the_model_decides_the_default_sampling(tiny_checkpoint, tmp_path, monkeypatch):
+    seen = []
+
+    def record(logits, params, generator):
+        seen.append((params.temperature, params.top_p, params.top_k))
+        return 7
+
+    replace_sampling(monkeypatch, record)
+    model = shutil.copytree(tiny_checkpoint, tmp_path / "model")
+    recommended = {"temperature": 0.7, "top_p": 0.8, "top_k": 20}
+    (model / "generation_config.json").write_text(json.dumps(recommended))
+
+    with serve(model) as running:
+        for fields in ({}, {"temperature": 0}, {"temperature": None, "top_p": 1, "top_k": -1}):
+            body = {"prompt": PROMPT, "max_tokens": 1} | fields
+            assert running.json("/v1/completions", body)[0] == 200
+    assert seen == [(0.7, 0.8, 20), (0, 0.8, 20), (0.7, 1, -1)]
 
 
 BAD_BODIES = [
