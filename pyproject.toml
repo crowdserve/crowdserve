@@ -6,7 +6,10 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "crowdserve"
 version = "0.0.1"
-description = "A from-scratch LLM inference engine with paged KV cache, continuous batching and a Triton kernel"
+description = "An LLM inference engine that computes a reply once when many users ask the same question"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "torch",

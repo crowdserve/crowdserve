@@ -1,4 +1,4 @@
-"""Run the GPU tests and benchmarks on Modal and download the results (D-049).
+"""Run the GPU tests and benchmarks on Modal and download the results.
 
 python -m modal run --detach scripts/gpu_run_modal.py
 python -m modal run --detach scripts/gpu_run_modal.py --only step,sweep,prefix

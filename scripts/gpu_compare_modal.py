@@ -1,4 +1,4 @@
-"""Compare CrowdServe with other engines on Modal and download the results (M11c, D-065).
+"""Compare CrowdServe with other engines on Modal and download the results.
 
 `--quick` runs everything once, to find problems. Its numbers are only in the logs.
 

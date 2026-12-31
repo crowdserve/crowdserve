@@ -10,7 +10,7 @@ you  ──HTTPS + API key──>  AWS server: Caddy + router  ──HTTPS + Mod
 - **AWS** runs our router on a small server, and Caddy, which does HTTPS and checks the API key.
 - **DuckDNS** gives the server a name, because its address changes at every start.
 
-Why it is built this way is in [`docs/DEPLOYMENT.md`](../docs/DEPLOYMENT.md).
+Why it is built this way is in [`docs/DECISIONS.md`](../docs/DECISIONS.md#the-demo-runs-on-two-clouds).
 
 ## What it costs
 
@@ -31,15 +31,14 @@ There are four secrets: the Modal key, the DuckDNS token, the API key of the dem
 You need Python 3.11 or newer, Git, a payment card (AWS asks for one) and a phone for two-factor login. **On Windows, type every command into Git Bash**, not into PowerShell: PowerShell writes the key file in another format.
 
 ```bash
-cd CrowdServe
-git checkout main
-git pull
+git clone https://github.com/Vineeth-Varanasi/crowdserve
+cd crowdserve
 python -m venv .venv
 source .venv/Scripts/activate
 python -m pip install "modal>=1.7.1"
 ```
 
-On Linux and macOS the fifth line is `source .venv/bin/activate`. After opening a new terminal, only `cd` and `source` are needed again.
+On Linux and macOS the fourth line is `source .venv/bin/activate`. After opening a new terminal, only `cd` and `source` are needed again.
 
 ## 1. The engines on Modal (15 minutes)
 
@@ -187,7 +186,3 @@ To change the API key, the name or the number of engines, run both commands of s
 2. `python -m modal app stop crowdserve-engines`
 3. `python -m modal workspace proxy-tokens delete wk-ID_OF_THE_KEY`
 4. Delete `deploy/.env.json`, `deploy/aws/.env` and the `.pem` file.
-
-## What to send back
-
-The output of both `check_engines.py` runs and of `check.py`. They go into `docs/DEPLOYMENT.md`.

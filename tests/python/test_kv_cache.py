@@ -1,4 +1,4 @@
-"""M2 contiguous KV cache: cached prefill + decode must equal recomputing without a cache."""
+"""Contiguous KV cache: cached prefill + decode must equal recomputing without a cache."""
 
 import torch
 from test_generation import PROMPT_IDS, IdTokenizer, hf_greedy

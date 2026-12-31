@@ -1,4 +1,4 @@
-"""M15: decode steps from fixed buffers and recorded graphs (SPEC section 9, D-062)."""
+"""Decode steps from fixed buffers and recorded graphs."""
 
 from types import SimpleNamespace
 

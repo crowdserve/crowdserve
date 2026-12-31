@@ -264,7 +264,7 @@ def test_paged_pipeline_matches_contiguous_attention_with_real_manager():
 
     Independent of paged_attention's own gather: the expected output uses the original
     unpaged K/V. Real C++ manager, block size 16, shuffled block ids, partly computed
-    requests and lengths across block boundaries, over seeds 0 to 9 (SPEC section 12).
+    requests and lengths across block boundaries, over seeds 0 to 9.
     """
     import random
 

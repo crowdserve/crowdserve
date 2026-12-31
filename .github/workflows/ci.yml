@@ -37,7 +37,7 @@ jobs:
       - name: Lint
         run: ruff check . && ruff format --check .
 
-      # D-033: tests marked hf_weights skip here because CROWDSERVE_WEIGHTS is unset.
+      # Tests marked hf_weights skip here because CROWDSERVE_WEIGHTS is unset.
       - name: Python tests
         run: pytest -q
 

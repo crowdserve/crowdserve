@@ -1,4 +1,4 @@
-"""Clients, metrics and GPU readings of the full benchmark suite (D-075)."""
+"""Clients, metrics and GPU readings of the full benchmark suite."""
 
 from __future__ import annotations
 

@@ -327,7 +327,7 @@ def test_rule_for_the_crowd_claim(script, others, changes, verdict):
     alone = {"all_complete_seconds": {"median": 0.5}}
     text = "\n".join(script.crowd_section(entries, alone, script.asdict(script.Options())))
     assert "against vLLM, time until all replies are complete, with 1 and 20" in text
-    assert f"{changes}. At least 10% less in both cases (D-066): {verdict}." in text
+    assert f"{changes}. At least 10% less in both cases: {verdict}." in text
     assert "against SGLang" not in text
     assert "65,536 tokens per second" in text
     assert "which have no TTFT: 9." in text

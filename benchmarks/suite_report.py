@@ -1,4 +1,4 @@
-"""The report of the full benchmark suite, from whatever steps finished (D-075).
+"""The report of the full benchmark suite, from whatever steps finished.
 
 python benchmarks/suite_report.py gpu-run-logs/20270101-220000-abc1234
 """
@@ -498,7 +498,7 @@ def scripts_section(results: Results) -> list[str]:
 
 
 def verdicts(results: Results) -> list[str]:
-    """The rules of D-075, which were fixed before the first run."""
+    """The rules for our claims, which were fixed before the first run."""
     lines = []
     reference = (results.get(("quality", "hugging-face")) or [{}])[0].get("correct")
     ours = (results.get(("quality", "crowdserve")) or [{}])[0].get("correct")

@@ -1,4 +1,4 @@
-"""The check of the public address (D-078), against stand-ins for the demo."""
+"""The check of the public address, against stand-ins for the demo."""
 
 import json
 import sys

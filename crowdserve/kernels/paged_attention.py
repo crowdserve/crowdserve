@@ -188,7 +188,7 @@ def triton_paged_attention_decode(
     """Paged attention for one query token per request.
 
     Checks shapes and devices only. The values in the metadata come from the scheduler, and
-    checking them here would make the CPU wait for the GPU in every layer (D-044).
+    checking them here would make the CPU wait for the GPU in every layer.
     """
     if not triton_available():
         raise RuntimeError("Triton is not installed")

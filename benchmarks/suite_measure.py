@@ -1,4 +1,4 @@
-"""What each step of the full benchmark suite measures (D-075)."""
+"""What each step of the full benchmark suite measures."""
 
 from __future__ import annotations
 

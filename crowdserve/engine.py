@@ -1,9 +1,9 @@
-"""The Python engine loop over the C++ Runtime (SPEC section 9, M7, D-037).
+"""The Python engine loop over the C++ Runtime.
 
-`LLMEngine.step()` runs one scheduler step: `Runtime.schedule()`, the M4 paged forward,
+`LLMEngine.step()` runs one scheduler step: `Runtime.schedule()`, the paged forward,
 sampling and stop checks in Python, then `Runtime.update()`. Requests join and
-leave at every step, and preempted requests resume by recompute (M8, D-039).
-Equal greedy requests share one computation, which is one request for the Runtime (M17, D-066).
+leave at every step, and preempted requests resume by recompute.
+Equal greedy requests share one computation, which is one request for the Runtime.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ class TokenizerLike(Protocol):
 
 @dataclass
 class RequestOutput:
-    """What one step produced for one request (SPEC section 9)."""
+    """What one step produced for one request."""
 
     request_id: int
     new_token_ids: list[int]
@@ -347,7 +347,7 @@ class LLMEngine:
 
 
 def generate(engine: LLMEngine, prompts: list[str], params: SamplingParams) -> list[str]:
-    """Synchronous helper for tests and examples (SPEC section 9): texts in prompt order."""
+    """Synchronous helper for tests and examples: texts in prompt order."""
     request_ids = [
         engine.add_request(engine.tokenizer.encode(prompt), params) for prompt in prompts
     ]

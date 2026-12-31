@@ -1,4 +1,4 @@
-"""Two CrowdServe engines on Modal, each with its own address and its own A10 (D-069, D-077).
+"""Two CrowdServe engines on Modal, each with its own address and its own A10.
 
 python -m modal deploy deploy/modal_engines.py
 python deploy/check_engines.py

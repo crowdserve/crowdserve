@@ -41,7 +41,7 @@ Order: before, after, after, before, all on one machine, each in a new process w
 | 32 | 3,220.8 (3,239.9) | 3,618.7 (3,634.7) | +12.4% |
 | 64 | 4,107.7 (4,145.1) | 4,837.7 (4,850.3) | +17.8% |
 
-## Rule (D-053)
+## Rule
 
 - TPOT at 32 clients at least 5% lower: yes.
 - More than 5% worse: none.

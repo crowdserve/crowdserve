@@ -37,6 +37,6 @@ Values are the median over runs, with the p90 over runs in brackets.
 
 The clients run in 4 processes. With a stand-in server that sends every token as its own event, as fast as it can, all replies are complete after 0.24 s, or 137,723 tokens per second.
 
-- CrowdServe against vLLM, time until all replies are complete, with 1 and 20 different questions: -42% and -21%. At least 10% less in both cases (D-066): yes.
-- CrowdServe against SGLang, time until all replies are complete, with 1 and 20 different questions: -68% and -56%. At least 10% less in both cases (D-066): yes.
+- CrowdServe against vLLM, time until all replies are complete, with 1 and 20 different questions: -42% and -21%. At least 10% less in both cases: yes.
+- CrowdServe against SGLang, time until all replies are complete, with 1 and 20 different questions: -68% and -56%. At least 10% less in both cases: yes.
 - Replies without visible text, which have no TTFT: 0.

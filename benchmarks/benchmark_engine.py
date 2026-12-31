@@ -1,4 +1,4 @@
-"""Concurrency sweep, prefix-cache scenarios and comparisons inside the project (M11a, D-053)."""
+"""Concurrency sweep, prefix-cache scenarios and comparisons inside the project."""
 
 from __future__ import annotations
 

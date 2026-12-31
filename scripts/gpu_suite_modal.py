@@ -1,4 +1,4 @@
-"""Run the full benchmark suite on Modal, for example overnight (D-075).
+"""Run the full benchmark suite on Modal, for example overnight.
 
 This starts the suite in the cloud and ends, so the computer can be turned off afterwards. Finished
 steps are kept: `--resume` continues the last run and only does what is missing.

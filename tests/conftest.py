@@ -47,7 +47,7 @@ def weights_dir() -> Path:
 def tokenizer_dir() -> Path:
     """Tokenizer files: the checkpoint directory if set, else the cached Hugging Face files.
 
-    CI downloads only the tokenizer files into the Hugging Face cache (SPEC section 12).
+    CI downloads only the tokenizer files into the Hugging Face cache.
     Without either, the test is skipped.
     """
     if os.environ.get(WEIGHTS_ENV):

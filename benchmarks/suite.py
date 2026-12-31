@@ -1,4 +1,4 @@
-"""Runs one job of the full benchmark suite on this machine (D-075).
+"""Runs one job of the full benchmark suite on this machine.
 
 Every step runs in its own process with a time limit and gets two attempts. Its result is saved
 as soon as it is there, so whatever happens later, finished steps stay and are not run again.

@@ -120,7 +120,7 @@ if(CROWDSERVE_BUILD_TESTS)
         GTest::gtest_main
     )
 
-    # Runtime (M7)
+    # Runtime
     add_executable(test_runtime
         tests/cpp/test_runtime.cpp
         csrc/runtime/runtime.cpp

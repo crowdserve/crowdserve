@@ -5,7 +5,7 @@ from transformers import AutoTokenizer
 
 
 class Tokenizer:
-    """Wraps the Hugging Face tokenizer in `model_path` (SPEC section 8)."""
+    """Wraps the Hugging Face tokenizer in `model_path`."""
 
     def __init__(self, model_path: str):
         model_dir = Path(model_path)

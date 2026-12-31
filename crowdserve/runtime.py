@@ -1,4 +1,4 @@
-"""Batch construction and paged KV cache allocation (M4a, D-036; SPEC sections 3 and 6)."""
+"""Batch construction and paged KV cache allocation."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Checks one engine of `modal_engines.py`, above all what Modal's documentation leaves open (D-077).
+"""Checks one engine of `modal_engines.py`, above all what Modal's documentation leaves open.
 
 python -m modal workspace proxy-tokens create --name crowdserve-demo --json > deploy/.env.json
 python deploy/check_engines.py

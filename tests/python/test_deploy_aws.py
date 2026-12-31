@@ -1,4 +1,4 @@
-"""The AWS server of the demo (D-078): its settings file and the order in which it starts."""
+"""The AWS server of the demo: its settings file and the order in which it starts."""
 
 import json
 import os

@@ -1,4 +1,4 @@
-"""The check of a deployed engine (D-077), against a real server and against broken ones."""
+"""The check of a deployed engine, against a real server and against broken ones."""
 
 import json
 import sys

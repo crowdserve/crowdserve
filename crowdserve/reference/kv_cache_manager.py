@@ -18,7 +18,7 @@ class _RequestState:
 
 
 class KVCacheManager:
-    """Test-only reference for the C++ KVCacheManager bookkeeping (D-019)."""
+    """Test-only reference for the C++ KVCacheManager bookkeeping."""
 
     def __init__(
         self,

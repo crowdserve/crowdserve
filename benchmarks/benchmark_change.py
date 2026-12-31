@@ -1,4 +1,4 @@
-"""Compare the engine before and after a change, on one machine (M11b, D-056).
+"""Compare the engine before and after a change, on one machine.
 
 The two folders each hold an installed `crowdserve` package:
 
@@ -145,7 +145,7 @@ def report(results: dict) -> str:
     decision = results["verdict"]
     worse = "; ".join(decision["worse"]) or "none"
     lines += [
-        "## Rule (D-053)",
+        "## Rule",
         "",
         (
             f"- TPOT at {DECIDING_CONCURRENCY} clients at least {LIMIT:.0%} lower: "

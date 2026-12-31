@@ -1,4 +1,4 @@
-"""Where the time of one decode step goes (M11a, D-053)."""
+"""Where the time of one decode step goes."""
 
 from __future__ import annotations
 

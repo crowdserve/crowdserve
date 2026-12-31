@@ -1,4 +1,4 @@
-"""CrowdServe against vLLM, SGLang, nano-vllm and Hugging Face on one GPU (D-053, D-065, D-073)."""
+"""CrowdServe against vLLM, SGLang, nano-vllm and Hugging Face on one GPU."""
 
 from __future__ import annotations
 
@@ -416,7 +416,7 @@ def crowd(places: Places, new_text: Callable, options: Options, errors: list[dic
 
 
 def crowd_changes(entries: list[dict], engine: str) -> list[float] | None:
-    """CrowdServe's time with sharing on against another engine's (D-066, D-076)."""
+    """CrowdServe's time with sharing on against another engine's."""
 
     def seconds(name: str, settings: str) -> list[float]:
         return [
@@ -712,7 +712,7 @@ def crowd_section(entries: list[dict], alone: dict, options: dict) -> list[str]:
             lines.append(
                 f"- CrowdServe against {NAMES[engine]}, time until all replies are complete, with "
                 f"{asked} different questions: {changes}. At least {CROWD_ADVANTAGE:.0%} less in "
-                f"both cases (D-066): {verdict}."
+                f"both cases: {verdict}."
             )
     silent = sum(
         run["replies_without_text"]

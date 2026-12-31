@@ -7,7 +7,7 @@ GREEDY_BELOW_TEMPERATURE = 1e-5
 
 @dataclass
 class SamplingParams:
-    """Per-request sampling settings (SPEC section 7)."""
+    """Per-request sampling settings."""
 
     temperature: float = 1.0
     top_p: float = 1.0
@@ -43,7 +43,7 @@ def sample(
     params: SamplingParams,
     generator: torch.Generator | None = None,
 ) -> int:
-    """Pick one token id from the logits of a single request (SPEC section 7 order)."""
+    """Pick one token id from the logits of a single request."""
     logits = logits_fp32.float()
 
     if logits.dim() == 2:

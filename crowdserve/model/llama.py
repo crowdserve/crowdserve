@@ -42,7 +42,7 @@ class RotaryEmbedding(nn.Module):
 def apply_rotary(
     q: torch.Tensor, k: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Rotate queries and keys, each [..., T, heads, head_dim], in one pass (D-058)."""
+    """Rotate queries and keys, each [..., T, heads, head_dim], in one pass."""
     x = torch.cat((q, k), dim=-2)
     half = x.shape[-1] // 2
     swapped = torch.cat((x[..., half:], x[..., :half]), dim=-1)
@@ -51,7 +51,7 @@ def apply_rotary(
 
 
 def causal_mask(num_queries: int, num_keys: int, device: torch.device) -> torch.Tensor | None:
-    """Causal mask aligned to the end of the keys (D-035).
+    """Causal mask aligned to the end of the keys.
 
     The queries are the last `num_queries` positions of `num_keys`, so query i may attend to
     keys 0 .. num_keys - num_queries + i. Returns None when every query may see every key
@@ -282,10 +282,10 @@ class LlamaModel(nn.Module):
         self.lm_head.weight = self.model.embed_tokens.weight
 
     def allocate_kv_cache(self, max_seq_len: int) -> KVCache:
-        """Contiguous per-layer K/V buffers for one request, M2 only (D-035).
+        """Contiguous per-layer K/V buffers for one request, without paging.
 
         Each layer gets (key, value), shaped [1, num_kv_heads, max_seq_len, head_dim], stored
-        before grouped-query expansion. M4 replaces this with the paged cache.
+        before grouped-query expansion. The engine uses the paged cache instead.
         """
         device = next(self.parameters()).device
         dtype = next(self.parameters()).dtype

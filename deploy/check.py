@@ -1,4 +1,4 @@
-"""Checks the demo at its public address, from our own computer (D-078).
+"""Checks the demo at its public address, from our own computer.
 
 python deploy/check.py
 

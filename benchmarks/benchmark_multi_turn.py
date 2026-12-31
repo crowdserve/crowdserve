@@ -1,4 +1,4 @@
-"""Multi-turn chat on one replica, reply caching off and on (M13, D-045)."""
+"""Multi-turn chat on one replica, reply caching off and on."""
 
 from __future__ import annotations
 

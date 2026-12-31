@@ -1,4 +1,4 @@
-"""One engine's part of the in-process comparison (M11c, D-065).
+"""One engine's part of the in-process comparison.
 
 Runs inside that engine's own virtual environment, so it imports nothing from this project
 except `crowdserve` itself.

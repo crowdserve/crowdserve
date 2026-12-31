@@ -1,4 +1,4 @@
-"""Draws the README charts from the result files of the full suite (M11c, D-053, D-076)."""
+"""Draws the README charts from the result files of the full suite."""
 
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def speeds(suite: list[dict]) -> dict[str, dict[int, float]]:
 def crowd_seconds(suite: list[dict]) -> dict[str, dict[int, float]]:
     """Seconds until the whole crowd has its replies, by line and number of questions.
 
-    Until D-076 sharing was on by default, and the run without it had a name of its own.
+    In older results sharing is on by default, and the run without it has a name of its own.
     """
     before = any(result["name"] == "crowdserve-no-sharing" for result in suite)
     own = (

@@ -1,4 +1,4 @@
-"""M17a: equal greedy requests share one computation (SPEC "Shared replies", D-066)."""
+"""Equal greedy requests share one computation."""
 
 import random
 

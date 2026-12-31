@@ -1,4 +1,4 @@
-"""What the full benchmark suite runs, and what that costs on Modal (D-075).
+"""What the full benchmark suite runs, and what that costs on Modal.
 
 python benchmarks/suite_plan.py
 python benchmarks/suite_plan.py --quick

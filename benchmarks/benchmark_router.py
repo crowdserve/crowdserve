@@ -1,4 +1,4 @@
-"""Multi-turn chat behind the router: routing policies with reply caching off and on (M14, D-047)."""
+"""Multi-turn chat behind the router: routing policies with reply caching off and on."""
 
 from __future__ import annotations
 

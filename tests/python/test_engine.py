@@ -1,4 +1,4 @@
-"""M7b: LLMEngine over the C++ Runtime on the tiny model (SPEC sections 9 and 12, D-037)."""
+"""LLMEngine over the C++ Runtime on the tiny model."""
 
 import pytest
 import torch
@@ -373,7 +373,7 @@ def test_add_request_rejects_invalid_sampling(tiny_checkpoint, params):
 
 @pytest.mark.hf_weights
 def test_real_model_caching_on_equals_off_equals_m2(weights_dir):
-    """SPEC section 12: three chat prompts sharing the system prompt, fp32 CPU, 32 tokens."""
+    """Three chat prompts sharing the system prompt, fp32 CPU, 32 tokens."""
     from crowdserve.tokenizer import Tokenizer
 
     tokenizer = Tokenizer(str(weights_dir))

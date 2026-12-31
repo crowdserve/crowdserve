@@ -1,4 +1,4 @@
-"""Hugging Face `generate()` for the full benchmark suite, in its own process (D-075)."""
+"""Hugging Face `generate()` for the full benchmark suite, in its own process."""
 
 from __future__ import annotations
 

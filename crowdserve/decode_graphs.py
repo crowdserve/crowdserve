@@ -1,4 +1,4 @@
-"""Recorded decode steps, one CUDA graph per batch size (M15, D-062)."""
+"""Recorded decode steps, one CUDA graph per batch size."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Writes the settings and keys of the AWS server into `deploy/aws/.env`, which git ignores (D-078).
+"""Writes the settings and keys of the AWS server into `deploy/aws/.env`, which git ignores.
 
 python deploy/make_env.py --name NAME_AT_DUCKDNS
 
