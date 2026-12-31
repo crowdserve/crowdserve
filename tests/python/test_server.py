@@ -623,8 +623,8 @@ def test_flags():
 @pytest.mark.parametrize(
     "argv",
     [
-        [],
-        ["--model", "p", "--device", "cpu"],
+        ["--port", "x"],
+        ["--max-num-seqs", "0"],
         ["--model", "p", "--no-prefix-caching", "--reply-caching"],
     ],
 )
@@ -634,11 +634,25 @@ def test_bad_flags(argv):
     assert error.value.code == 2
 
 
+def test_flags_that_can_be_left_out():
+    config, _, _ = parse_args(["--device", "cpu", "--max-model-len", "100"])
+    assert config.model_path == "Qwen/Qwen2.5-0.5B-Instruct"
+    assert config.num_blocks == 2 * 7
+
+
+def test_start_without_a_gpu_or_a_model(monkeypatch, capsys):
+    monkeypatch.setattr("torch.cuda.is_available", lambda: False)
+    assert main(["--model", "p"], prog="crowdserve serve") == 2
+    assert capsys.readouterr().err.startswith("crowdserve serve: error: no CUDA GPU was found")
+    assert main(["--model", "./p", "--device", "cpu"]) == 2
+    assert "the folder ./p does not exist" in capsys.readouterr().err
+
+
 def test_failed_load_exits_with_1(tmp_path):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    command = [sys.executable, "-m", "crowdserve.server", "--model", str(tmp_path / "missing")]
+    command = [sys.executable, "-m", "crowdserve.server", "--model", str(tmp_path)]
     command += ["--device", "cpu", "--num-blocks", "8", "--port", str(port)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=120, check=False)
     assert result.returncode == 1

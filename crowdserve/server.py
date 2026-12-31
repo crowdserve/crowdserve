@@ -11,9 +11,10 @@ import threading
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 
+import torch
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -21,11 +22,14 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from crowdserve.config import EngineConfig
 from crowdserve.engine import LLMEngine, RequestOutput
 from crowdserve.engine_thread import EngineThread, RequestHandle
+from crowdserve.model.hub import find_model
 from crowdserve.sampling import SamplingParams
 
 logger = logging.getLogger(__name__)
 
+PROG = "python -m crowdserve.server"
 SHUTDOWN_TIMEOUT_SECONDS = 5
+CPU_REQUESTS = 2
 ROLES = ("system", "user", "assistant")
 
 
@@ -494,9 +498,13 @@ def _messages(body: dict) -> list[dict]:
     return parsed
 
 
-def parse_args(argv: list[str] | None = None) -> tuple[EngineConfig, str, int]:
-    parser = argparse.ArgumentParser(prog="python -m crowdserve.server")
-    parser.add_argument("--model", required=True)
+def parse_args(argv: list[str] | None = None, prog: str = PROG) -> tuple[EngineConfig, str, int]:
+    parser = argparse.ArgumentParser(prog=prog)
+    parser.add_argument(
+        "--model",
+        default=EngineConfig.model_id,
+        help="a folder, or a name on the Hugging Face hub (default: %(default)s)",
+    )
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--device", default="cuda")
@@ -510,6 +518,8 @@ def parse_args(argv: list[str] | None = None) -> tuple[EngineConfig, str, int]:
     parser.add_argument("--no-cuda-graphs", action="store_true")
     parser.add_argument("--shared-replies", action="store_true")
     args = parser.parse_args(argv)
+    if args.device == "cpu" and args.num_blocks is None:
+        args.num_blocks = CPU_REQUESTS * math.ceil(args.max_model_len / EngineConfig.block_size)
 
     try:
         config = EngineConfig(
@@ -530,9 +540,18 @@ def parse_args(argv: list[str] | None = None) -> tuple[EngineConfig, str, int]:
     return config, args.host, args.port
 
 
-def main(argv: list[str] | None = None) -> int:
-    config, host, port = parse_args(argv)
+def main(argv: list[str] | None = None, prog: str = PROG) -> int:
+    config, host, port = parse_args(argv, prog)
     logging.basicConfig(level=logging.INFO)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    try:
+        if config.device == "cuda" and not torch.cuda.is_available():
+            raise ValueError("no CUDA GPU was found; --device cpu runs without one, but slowly")
+        folder, name = find_model(config.model_path)
+    except ValueError as exc:
+        print(f"{prog}: error: {exc}", file=sys.stderr)
+        return 2
+    config = replace(config, model_path=folder, model_id=name)
 
     app = create_app(config)
     server = uvicorn.Server(

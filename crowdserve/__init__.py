@@ -1,3 +1,3 @@
-"""CrowdServe: a small LLM inference engine."""
+"""CrowdServe: an LLM inference engine."""
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"
