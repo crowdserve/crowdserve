@@ -1,0 +1,15 @@
+[Unit]
+Description=ServeLLM demo
+Requires=docker.service
+Wants=network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/home/ubuntu/servellm/deploy/aws
+ExecStart=/usr/bin/bash /home/ubuntu/servellm/deploy/aws/start.sh
+ExecStopPost=/usr/bin/docker compose down
+
+[Install]
+WantedBy=multi-user.target

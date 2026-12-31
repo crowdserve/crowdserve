@@ -16,7 +16,7 @@ import json
 import statistics
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -172,6 +172,10 @@ def run(engine: Engine, count_containers: Callable[[], int]) -> bool:
         "waking again": lambda: check_waking(engine),
         "streaming again": lambda: check_streaming(engine),
     }
+    return run_checks(checks, engine.key.values())
+
+
+def run_checks(checks: dict[str, Callable[[], str]], hidden: Collection[str]) -> bool:
     good = True
     for name, check in checks.items():
         try:
@@ -179,7 +183,7 @@ def run(engine: Engine, count_containers: Callable[[], int]) -> bool:
         except Exception as error:  # noqa: BLE001
             good = False
             reason = str(error) or type(error).__name__
-            for value in engine.key.values():
+            for value in hidden:
                 reason = reason.replace(value, "(hidden)")
             print(f"FAILED  {name}: {reason}", flush=True)
             if name.startswith("waking"):

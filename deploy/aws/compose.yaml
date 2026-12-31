@@ -1,0 +1,28 @@
+name: servellm
+
+services:
+  router:
+    build:
+      context: ../..
+      dockerfile: deploy/aws/Dockerfile
+    command: ["--host", "127.0.0.1", "--port", "9000", "--replicas", "${REPLICAS:?}"]
+    network_mode: host
+    restart: on-failure
+
+  caddy:
+    image: caddy:2.11.9
+    environment:
+      DOMAIN: ${DOMAIN:?}
+      API_KEY: ${API_KEY:?}
+      MODAL_KEY: ${MODAL_KEY:?}
+      MODAL_SECRET: ${MODAL_SECRET:?}
+      ENGINE_A: ${ENGINE_A:?}
+      ENGINE_B: ${ENGINE_B:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    network_mode: host
+    restart: on-failure
+
+volumes:
+  certificates:
