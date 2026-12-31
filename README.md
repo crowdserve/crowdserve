@@ -37,18 +37,16 @@ CrowdServe is first when a crowd repeats its questions and when a server starts.
 
 ## Run it
 
-You need Python 3.11 or newer, a C++20 compiler and an NVIDIA GPU.
+You need Linux, Python 3.11 or newer and an NVIDIA GPU.
 
 ```bash
-git clone https://github.com/Vineeth-Varanasi/crowdserve
-cd crowdserve
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[cuda]"
-hf download Qwen/Qwen2.5-0.5B-Instruct --local-dir models/Qwen2.5-0.5B-Instruct
-python -m crowdserve.server --model models/Qwen2.5-0.5B-Instruct --shared-replies
+pip install "crowdserve[cuda]"
+crowdserve serve --shared-replies
 ```
 
-Without a GPU, install with `pip install -e .` and add `--device cpu --num-blocks 256` to the last command. It is slow, but everything except the Triton kernel and CUDA Graphs works.
+The first start downloads Qwen2.5-0.5B-Instruct, about 1 GB. `--model` takes a folder or another name from the Hugging Face hub, but this is the only model we have tested. Without a GPU, add `--device cpu`. It is slow, but everything except the Triton kernel and CUDA Graphs works.
+
+Ask it something from a second terminal:
 
 ```bash
 curl http://127.0.0.1:8000/v1/chat/completions \
@@ -61,8 +59,10 @@ Any OpenAI client works with `http://127.0.0.1:8000/v1` as its base URL. `/stats
 For several copies of the engine, start one server per copy and the router in front of them:
 
 ```bash
-python -m crowdserve.router --replicas http://127.0.0.1:8000,http://127.0.0.1:8001
+crowdserve router --replicas http://127.0.0.1:8000,http://127.0.0.1:8001
 ```
+
+On other systems, or to change the code, [build it from source](CONTRIBUTING.md#setup).
 
 [`deploy/README.md`](deploy/README.md) is a guide to a public demo with HTTPS: two engines on Modal and the router on a small AWS server.
 

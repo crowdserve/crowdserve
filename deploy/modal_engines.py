@@ -25,7 +25,13 @@ IDLE_SECONDS_UNTIL_SLEEP = 60
 START_LIMIT_SECONDS = 300
 
 needed = modal.FilePatternMatcher(
-    "pyproject.toml", "CMakeLists.txt", "csrc/**", "crowdserve/**", "!**/__pycache__"
+    "pyproject.toml",
+    "CMakeLists.txt",
+    "README.md",
+    "LICENSE",
+    "csrc/**",
+    "crowdserve/**",
+    "!**/__pycache__",
 )
 image = (
     modal.Image.debian_slim(python_version="3.11")

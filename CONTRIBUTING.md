@@ -7,6 +7,8 @@ Bug reports and pull requests are welcome. For a larger change, please open an i
 You need Python 3.11 or newer, CMake and a C++20 compiler (GCC 11 or Clang 14).
 
 ```bash
+git clone https://github.com/Vineeth-Varanasi/crowdserve
+cd crowdserve
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 ```
@@ -36,3 +38,15 @@ Two groups of tests are skipped when they cannot run: `gpu` needs an NVIDIA GPU,
 - A claim about speed needs a committed result in `benchmarks/results/`, measured before and after on the same machine.
 - Nothing in `crowdserve/reference/` is used by the engine. It exists to check the C++ code.
 - Commit messages start with `feat:`, `fix:`, `perf:`, `test:`, `bench:`, `docs:`, `refactor:` or `chore:`.
+
+## Release a version
+
+1. Change `__version__` in `crowdserve/__init__.py` and merge it to `main`.
+2. Tag that commit and push the tag:
+
+   ```bash
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+
+`.github/workflows/release.yml` then builds a wheel for every Python version, runs the tests against each one, and publishes them on PyPI. A version on PyPI can never be replaced, only followed by a new one.

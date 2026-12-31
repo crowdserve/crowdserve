@@ -1,0 +1,78 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - CMakeLists.txt
+      - csrc/**
+      - pyproject.toml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # One wheel per Python version. The full test suite runs against the installed wheel.
+  wheels:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [cp311, cp312, cp313, cp314]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pypa/cibuildwheel@v4.4.0
+        env:
+          CIBW_BUILD: ${{ matrix.python }}-*
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-${{ matrix.python }}
+          path: wheelhouse/*.whl
+
+  source:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Build from the source package
+        run: |
+          pip install build twine
+          python -m build
+          twine check --strict dist/*
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-source
+          path: dist/*.tar.gz
+
+  # PyPI trusts this workflow in this repository, so there is no password or token.
+  publish:
+    if: github.event_name == 'push'
+    needs: [wheels, source]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+
+      - name: Compare the tag with the version
+        run: ls dist && test -f "dist/crowdserve-${GITHUB_REF_NAME#v}.tar.gz"
+
+      - uses: pypa/gh-action-pypi-publish@v1.14.3

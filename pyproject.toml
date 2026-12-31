@@ -1,25 +1,48 @@
 
 [build-system]
-requires = ["scikit-build-core>=0.10", "pybind11>=2.13"]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.13", "hatch-fancy-pypi-readme>=24.1"]
 build-backend = "scikit_build_core.build"
 
 [project]
 name = "crowdserve"
-version = "0.0.1"
 description = "An LLM inference engine that computes a reply once when many users ask the same question"
-readme = "README.md"
+dynamic = ["version", "readme"]
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+authors = [{ name = "Vineeth Karthikeya Varanasi" }, { name = "AbhiGit27" }]
+keywords = ["llm", "inference", "serving", "kv-cache", "prefix-caching", "openai-api"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 requires-python = ">=3.11"
 dependencies = [
-    "torch",
-    "safetensors",
-    "huggingface_hub",
-    "transformers",
-    "fastapi",
-    "uvicorn",
-    "httpx",
+    "torch>=2.16",
+    "transformers>=5.27",
+    "huggingface_hub>=2.8",
+    "safetensors>=0.8",
+    "numpy>=2",
+    "fastapi>=0.168",
+    "uvicorn>=0.54",
+    "httpx>=0.29",
+    "anyio>=4",
 ]
+
+[project.scripts]
+crowdserve = "crowdserve.cli:main"
+
+[project.urls]
+Source = "https://github.com/Vineeth-Varanasi/crowdserve"
+Benchmarks = "https://github.com/Vineeth-Varanasi/crowdserve/blob/main/docs/BENCHMARKS.md"
+Issues = "https://github.com/Vineeth-Varanasi/crowdserve/issues"
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff", "openai"]
@@ -29,6 +52,34 @@ bench = ["matplotlib"]
 [tool.scikit-build]
 cmake.source-dir = "."
 wheel.packages = ["crowdserve"]
+sdist.exclude = [".github", "benchmarks", "deploy", "docs", "scripts", "tests"]
+
+[tool.scikit-build.metadata.version]
+provider = "scikit_build_core.metadata.regex"
+input = "crowdserve/__init__.py"
+
+[tool.scikit-build.metadata.readme]
+provider = "scikit_build_core.metadata.fancy_pypi_readme"
+
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+fragments = [{ path = "README.md" }]
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((docs/images/[^)]+)\)'
+replacement = '](https://raw.githubusercontent.com/Vineeth-Varanasi/crowdserve/main/\1)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?://|#)([^)]+)\)'
+replacement = '](https://github.com/Vineeth-Varanasi/crowdserve/blob/main/\1)'
+
+[tool.cibuildwheel]
+build = "cp311-* cp312-* cp313-* cp314-*"
+skip = "*-musllinux_*"
+archs = "x86_64"
+test-extras = ["dev", "bench"]
+test-command = "pytest -q {project}/tests/python"
+test-environment = { PIP_EXTRA_INDEX_URL = "https://download.pytorch.org/whl/cpu" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
