@@ -9,7 +9,7 @@ description = "An LLM inference engine that computes a reply once when many user
 dynamic = ["version", "readme"]
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-authors = [{ name = "Vineeth Karthikeya Varanasi" }, { name = "AbhiGit27" }]
+authors = [{ name = "Vineeth Karthikeya Varanasi" }, { name = "Abhinav Krishna Diddigam" }]
 keywords = ["llm", "inference", "serving", "kv-cache", "prefix-caching", "openai-api"]
 classifiers = [
     "Development Status :: 3 - Alpha",
