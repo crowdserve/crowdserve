@@ -40,9 +40,9 @@ dependencies = [
 crowdserve = "crowdserve.cli:main"
 
 [project.urls]
-Source = "https://github.com/Vineeth-Varanasi/crowdserve"
-Benchmarks = "https://github.com/Vineeth-Varanasi/crowdserve/blob/main/docs/BENCHMARKS.md"
-Issues = "https://github.com/Vineeth-Varanasi/crowdserve/issues"
+Source = "https://github.com/crowdserve/crowdserve"
+Benchmarks = "https://github.com/crowdserve/crowdserve/blob/main/docs/BENCHMARKS.md"
+Issues = "https://github.com/crowdserve/crowdserve/issues"
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff", "openai"]
@@ -67,11 +67,11 @@ fragments = [{ path = "README.md" }]
 
 [[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
 pattern = '\]\((docs/images/[^)]+)\)'
-replacement = '](https://raw.githubusercontent.com/Vineeth-Varanasi/crowdserve/main/\1)'
+replacement = '](https://raw.githubusercontent.com/crowdserve/crowdserve/main/\1)'
 
 [[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
 pattern = '\]\((?!https?://|#)([^)]+)\)'
-replacement = '](https://github.com/Vineeth-Varanasi/crowdserve/blob/main/\1)'
+replacement = '](https://github.com/crowdserve/crowdserve/blob/main/\1)'
 
 [tool.cibuildwheel]
 build = "cp311-* cp312-* cp313-* cp314-*"

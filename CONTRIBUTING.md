@@ -7,7 +7,7 @@ Bug reports and pull requests are welcome. For a larger change, please open an i
 You need Python 3.11 or newer, CMake and a C++20 compiler (GCC 11 or Clang 14).
 
 ```bash
-git clone https://github.com/Vineeth-Varanasi/crowdserve
+git clone https://github.com/crowdserve/crowdserve
 cd crowdserve
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"

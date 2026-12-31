@@ -31,7 +31,7 @@ There are four secrets: the Modal key, the DuckDNS token, the API key of the dem
 You need Python 3.11 or newer, Git, a payment card (AWS asks for one) and a phone for two-factor login. **On Windows, type every command into Git Bash**, not into PowerShell: PowerShell writes the key file in another format.
 
 ```bash
-git clone https://github.com/Vineeth-Varanasi/crowdserve
+git clone https://github.com/crowdserve/crowdserve
 cd crowdserve
 python -m venv .venv
 source .venv/Scripts/activate
