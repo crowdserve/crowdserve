@@ -1,6 +1,6 @@
 import torch
 
-from servellm.sampling import SamplingParams, sample
+from crowdserve.sampling import SamplingParams, sample
 
 
 def generate(model, tokenizer, prompt: str, params: SamplingParams) -> str:

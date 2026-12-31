@@ -39,12 +39,17 @@ def step(part, name, points):
 @pytest.fixture
 def results():
     suite = []
-    for engine, speed in (("vllm", 300), ("servellm", 200), ("sglang", 310), ("hugging-face", 50)):
+    for engine, speed in (
+        ("vllm", 300),
+        ("crowdserve", 200),
+        ("sglang", 310),
+        ("hugging-face", 50),
+    ):
         for change in (-1, 0, 5):
             points = [load_point(clients, clients * speed + change) for clients in (1, 8)]
             points += [load_point(32, 9, prompt_tokens=128), load_point(32, 9, 64, 1024)]
             suite.append(step("load", engine, points))
-    for name, seconds in (("vllm", 2), ("servellm", 5), ("servellm-sharing", 1), ("sglang", 3)):
+    for name, seconds in (("vllm", 2), ("crowdserve", 5), ("crowdserve-sharing", 1), ("sglang", 3)):
         points = [
             crowd_point(1, (seconds, seconds, 9)),
             crowd_point(256, (8, 8)),
@@ -53,8 +58,8 @@ def results():
         suite.append(step("crowd", name, points))
     return {
         "suite": suite,
-        "startup_kept": startup_entries({"sglang": 37, "vllm": 43, "servellm": 8}),
-        "startup_deleted": startup_entries({"servellm": 9, "vllm": 158, "sglang": 101}),
+        "startup_kept": startup_entries({"sglang": 37, "vllm": 43, "crowdserve": 8}),
+        "startup_deleted": startup_entries({"crowdserve": 9, "vllm": 158, "sglang": 101}),
     }
 
 
@@ -73,19 +78,19 @@ def write_all(folder, results):
 
 def test_values_come_from_the_right_rows(script, results):
     assert script.speeds(results["suite"]) == {
-        "servellm": {1: 200, 8: 1600},
+        "crowdserve": {1: 200, 8: 1600},
         "vllm": {1: 300, 8: 2400},
         "sglang": {1: 310, 8: 2480},
         "hugging-face": {1: 50, 8: 400},
     }
     kept = script.start_seconds(results, "startup_kept")
-    assert list(kept.items()) == [("servellm", 8), ("vllm", 43), ("sglang", 37)]
+    assert list(kept.items()) == [("crowdserve", 8), ("vllm", 43), ("sglang", 37)]
 
 
 @pytest.mark.parametrize("before", [False, True])
 def test_crowd_lines_before_and_after_the_new_default(script, results, before):
     if before:
-        old = {"servellm": "servellm-no-sharing", "servellm-sharing": "servellm"}
+        old = {"crowdserve": "crowdserve-no-sharing", "crowdserve-sharing": "crowdserve"}
         for result in results["suite"]:
             if result["part"] == "crowd":
                 result["name"] = old.get(result["name"], result["name"])

@@ -31,10 +31,10 @@ from benchmark_engine import (
 )
 from benchmark_multi_turn import RESULTS_DIR, environment
 
-import servellm.engine as engine_module
-from servellm.engine import LLMEngine
-from servellm.model.loader import load_model
-from servellm.sampling import SamplingParams
+import crowdserve.engine as engine_module
+from crowdserve.engine import LLMEngine
+from crowdserve.model.loader import load_model
+from crowdserve.sampling import SamplingParams
 
 STEP_PARTS = (
     "scheduling",
@@ -362,7 +362,7 @@ def report(results: dict) -> str:
 
 
 def main(argv: list[str] | None = None) -> None:
-    from servellm.tokenizer import Tokenizer
+    from crowdserve.tokenizer import Tokenizer
 
     parser = argparse.ArgumentParser()
     add_common_arguments(parser)

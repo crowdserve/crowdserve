@@ -13,7 +13,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from servellm.router.policy import MAX_TREE_CHARS, Choice, Replica, Router
+from crowdserve.router.policy import MAX_TREE_CHARS, Choice, Replica, Router
 
 logger = logging.getLogger(__name__)
 
@@ -280,9 +280,9 @@ def _end_to_end(
 def _reply(upstream: _Upstream, choice: Choice, route: str) -> Response:
     headers = _end_to_end(upstream.response.headers.raw)
     headers += [
-        (b"x-servellm-replica", str(choice.replica.index).encode()),
-        (b"x-servellm-route", route.encode()),
-        (b"x-servellm-match", f"{choice.matched}/{choice.length}".encode()),
+        (b"x-crowdserve-replica", str(choice.replica.index).encode()),
+        (b"x-crowdserve-route", route.encode()),
+        (b"x-crowdserve-match", f"{choice.matched}/{choice.length}".encode()),
     ]
     status = upstream.response.status_code
     if upstream.rest is None:

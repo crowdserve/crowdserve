@@ -17,7 +17,7 @@ from starlette.routing import Route
 from test_sampling import replace_sampling
 from test_server import PROMPT, TIMEOUT, RunningServer, events, serve, wait_until
 
-from servellm.router.app import create_app, match_text
+from crowdserve.router.app import create_app, match_text
 
 COMPLETIONS = "/v1/completions"
 SSE = "text/event-stream"
@@ -119,9 +119,9 @@ def test_request_and_response_pass_unchanged(fakes, router):
     assert headers == {
         "x-mine": "yes",
         "content-length": "4",
-        "x-servellm-replica": "0",
-        "x-servellm-route": "load",
-        "x-servellm-match": "0/4",
+        "x-crowdserve-replica": "0",
+        "x-crowdserve-route": "load",
+        "x-crowdserve-match": "0/4",
     }
     request, body = fakes[0].requests[0]
     assert body == raw
@@ -140,16 +140,16 @@ def test_second_turn_follows_the_first(fakes, router):
     _, headers, _ = router.request(path, {"messages": messages})
 
     first = "user: a long enough first question\n"
-    assert headers["x-servellm-route"] == "prefix"
+    assert headers["x-crowdserve-route"] == "prefix"
     length = len(first + "assistant: short\nuser: more\n")
-    assert headers["x-servellm-match"] == f"{len(first)}/{length}"
+    assert headers["x-crowdserve-match"] == f"{len(first)}/{length}"
     assert len(fakes[0].requests) == 2
 
 
 def test_load_is_polled(fakes, router):
     fakes[0].load = 5
     wait_until(lambda: router.replicas[0].load == 5)
-    assert router.request(COMPLETIONS, {"prompt": "x"})[1]["x-servellm-replica"] == "1"
+    assert router.request(COMPLETIONS, {"prompt": "x"})[1]["x-crowdserve-replica"] == "1"
 
 
 def test_events_arrive_while_the_replica_still_writes(fakes, router):
@@ -163,7 +163,7 @@ def test_events_arrive_while_the_replica_still_writes(fakes, router):
 
     fakes[0].answer = lambda request: StreamingResponse(body(), media_type=SSE)
     response = router.open_request({"prompt": "x"}).getresponse()
-    assert response.headers["x-servellm-replica"] == "0"
+    assert response.headers["x-crowdserve-replica"] == "0"
     assert response.readline() == b"data: 1\n"
     assert router.replicas[0].in_flight == 1
     release.set()
@@ -176,7 +176,7 @@ def test_retry_after_a_503(fakes, router, media_type):
     fakes[0].answer = lambda request: Response(b"busy", 503, media_type=media_type)
     status, headers, text = router.request(COMPLETIONS, {"prompt": "x"})
     assert (status, json.loads(text)) == (200, {"answer": "ok"})
-    assert (headers["x-servellm-replica"], headers["x-servellm-route"]) == ("1", "retry")
+    assert (headers["x-crowdserve-replica"], headers["x-crowdserve-route"]) == ("1", "retry")
     assert [len(fake.requests) for fake in fakes] == [1, 1]
     assert [replica.in_flight for replica in router.replicas] == [0, 0]
     assert router.replicas[0].healthy
@@ -190,7 +190,7 @@ def test_retry_after_a_connection_breaks_before_the_first_byte(fakes, router, me
 
     fakes[0].answer = lambda request: StreamingResponse(broken(), media_type=media_type)
     status, headers, _ = router.request(COMPLETIONS, {"prompt": "x"})
-    assert (status, headers["x-servellm-route"]) == (200, "retry")
+    assert (status, headers["x-crowdserve-route"]) == (200, "retry")
 
 
 def test_a_plain_answer_that_breaks_in_the_middle_is_retried(fakes, router):
@@ -201,13 +201,13 @@ def test_a_plain_answer_that_breaks_in_the_middle_is_retried(fakes, router):
     fakes[0].answer = lambda request: StreamingResponse(broken(), media_type="application/json")
     status, headers, text = router.request(COMPLETIONS, {"prompt": "x"})
     assert (status, json.loads(text)) == (200, {"answer": "ok"})
-    assert headers["x-servellm-route"] == "retry"
+    assert headers["x-crowdserve-route"] == "retry"
 
 
 def test_other_errors_are_not_retried(fakes, router):
     fakes[0].answer = lambda request: JSONResponse({"error": "bad"}, 400)
     status, headers, _ = router.request(COMPLETIONS, {"prompt": "x"})
-    assert (status, headers["x-servellm-route"]) == (400, "load")
+    assert (status, headers["x-crowdserve-route"]) == (400, "load")
     assert len(fakes[1].requests) == 0
 
 
@@ -216,7 +216,7 @@ def test_both_replicas_refuse(fakes, router):
         fake.answer = lambda request, number=number: JSONResponse({"from": number}, 503)
     status, headers, text = router.request(COMPLETIONS, {"prompt": "x"})
     assert (status, json.loads(text)) == (503, {"from": 1})
-    assert headers["x-servellm-route"] == "retry"
+    assert headers["x-crowdserve-route"] == "retry"
 
 
 def test_failure_in_the_middle_of_a_stream(fakes, router):
@@ -247,9 +247,12 @@ def test_refused_connections(fakes):
 
         for _ in range(2):
             _, headers, _ = router.request(COMPLETIONS, {"prompt": "x"})
-            assert (headers["x-servellm-replica"], headers["x-servellm-route"]) == ("1", "retry")
+            assert (headers["x-crowdserve-replica"], headers["x-crowdserve-route"]) == (
+                "1",
+                "retry",
+            )
         assert not replicas[0].healthy
-        assert router.request(COMPLETIONS, {"prompt": "x"})[1]["x-servellm-route"] == "prefix"
+        assert router.request(COMPLETIONS, {"prompt": "x"})[1]["x-crowdserve-route"] == "prefix"
 
         replicas[0].check_passed()
         replicas[1].check_failed()
@@ -272,7 +275,7 @@ def test_health_follows_the_replicas(fakes, router):
 
     fakes[1].healthy = True
     wait_until(lambda: router.request("/health")[0] == 200)
-    assert router.request(COMPLETIONS, {"prompt": "x"})[1]["x-servellm-replica"] == "1"
+    assert router.request(COMPLETIONS, {"prompt": "x"})[1]["x-crowdserve-replica"] == "1"
 
 
 def test_running_stream_survives_failed_checks(fakes, router):
@@ -295,7 +298,7 @@ def test_running_stream_survives_failed_checks(fakes, router):
 @pytest.mark.parametrize("raw", [b"", b"{", b"[]", b'{"prompt": 5}', b"\xff"])
 def test_unreadable_bodies_reach_a_replica(fakes, router, raw):
     status, headers, _ = router.request(COMPLETIONS, raw=raw)
-    assert (status, headers["x-servellm-match"]) == (200, "0/0")
+    assert (status, headers["x-crowdserve-match"]) == (200, "0/0")
     assert fakes[0].requests[0][1] == raw
     assert router.replicas[0].tree.size() == 0
 
@@ -395,13 +398,13 @@ def test_conversation_stays_on_one_replica_and_reuses_its_cache(real):
             model="m", messages=messages, max_tokens=16, temperature=0
         )
         reply = raw.parse()
-        replicas.append(raw.headers["x-servellm-replica"])
+        replicas.append(raw.headers["x-crowdserve-replica"])
         cached.append(reply.usage.prompt_tokens_details.cached_tokens)
         messages.append({"role": "assistant", "content": reply.choices[0].message.content})
         messages.append({"role": "user", "content": f"{6000 + turn} 6100"})
 
     assert len(set(replicas)) == 1
-    assert raw.headers["x-servellm-route"] == "prefix"
+    assert raw.headers["x-crowdserve-route"] == "prefix"
     assert cached == [0, 48, 64]
 
 
@@ -441,7 +444,7 @@ def test_requests_continue_when_a_server_stops(tiny_checkpoint):
             for _ in range(5):
                 raw = router.client.completions.with_raw_response.create(**options)
                 assert raw.parse().choices[0].text == expected
-                assert raw.headers["x-servellm-replica"] == "1"
+                assert raw.headers["x-crowdserve-replica"] == "1"
             wait_until(lambda: not replicas[0].healthy)
         finally:
             context.__exit__(None, None, None)
@@ -449,7 +452,7 @@ def test_requests_continue_when_a_server_stops(tiny_checkpoint):
 
 def test_command_line(fakes):
     port = closed_port()
-    command = [sys.executable, "-m", "servellm.router", "--replicas", fakes[0].url]
+    command = [sys.executable, "-m", "crowdserve.router", "--replicas", fakes[0].url]
     process = subprocess.Popen(
         [*command, "--port", str(port), "--policy", "round-robin"], stderr=subprocess.DEVNULL
     )
@@ -465,7 +468,7 @@ def test_command_line(fakes):
 
         wait_until(ready)
         _, headers, _ = router.request(COMPLETIONS, {"prompt": "x"})
-        assert headers["x-servellm-route"] == "round-robin"
+        assert headers["x-crowdserve-route"] == "round-robin"
         assert headers.get_all("server") is None
     finally:
         process.terminate()

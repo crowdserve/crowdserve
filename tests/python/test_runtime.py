@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import torch
 
-from servellm.runtime import (
+from crowdserve.runtime import (
     ScheduledRequest,
     allocate_kv_cache,
     build_batch,

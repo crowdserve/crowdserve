@@ -5,8 +5,8 @@ import pytest
 import torch
 from safetensors.torch import load_file, save_file
 
-from servellm.config import EngineConfig
-from servellm.model.loader import load_model
+from crowdserve.config import EngineConfig
+from crowdserve.model.loader import load_model
 
 
 def cpu_config(path) -> EngineConfig:

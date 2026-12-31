@@ -7,8 +7,8 @@
     "cpu": "GenuineIntel family 6 model 106",
     "cpu_count": 24,
     "versions": {
-      "servellm": {
-        "servellm": "0.0.1",
+      "crowdserve": {
+        "crowdserve": "0.0.1",
         "torch": "2.16.0",
         "triton": "3.9.0",
         "transformers": "5.27.1"
@@ -55,7 +55,7 @@
   },
   "size": [
     {
-      "engine": "servellm",
+      "engine": "crowdserve",
       "bytes": 6134754620,
       "bytes_without_cuda_and_pytorch": 386409608,
       "packages": 67,

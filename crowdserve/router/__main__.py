@@ -7,14 +7,14 @@ from urllib.parse import urlsplit
 
 import uvicorn
 
-from servellm.router.app import create_app
-from servellm.router.policy import POLICIES
+from crowdserve.router.app import create_app
+from crowdserve.router.policy import POLICIES
 
 SHUTDOWN_TIMEOUT_SECONDS = 5
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="python -m servellm.router")
+    parser = argparse.ArgumentParser(prog="python -m crowdserve.router")
     parser.add_argument("--replicas", required=True)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=9000)

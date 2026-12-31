@@ -1,8 +1,8 @@
-"""Two ServeLLM engines on Modal, each with its own address and its own A10 (D-069, D-077).
+"""Two CrowdServe engines on Modal, each with its own address and its own A10 (D-069, D-077).
 
 python -m modal deploy deploy/modal_engines.py
 python deploy/check_engines.py
-python -m modal app stop servellm-engines
+python -m modal app stop crowdserve-engines
 
 An engine sleeps and costs nothing until somebody sends a request with a Modal key.
 """
@@ -14,18 +14,18 @@ from pathlib import Path
 
 import modal
 
-APP = "servellm-engines"
+APP = "crowdserve-engines"
 REPO = Path(__file__).resolve().parents[1]
 WEIGHTS = "/weights"
 PORT = 8000
 SERVER = (
-    f"python -m servellm.server --model {WEIGHTS} --host 0.0.0.0 --port {PORT} --shared-replies"
+    f"python -m crowdserve.server --model {WEIGHTS} --host 0.0.0.0 --port {PORT} --shared-replies"
 )
 IDLE_SECONDS_UNTIL_SLEEP = 60
 START_LIMIT_SECONDS = 300
 
 needed = modal.FilePatternMatcher(
-    "pyproject.toml", "CMakeLists.txt", "csrc/**", "servellm/**", "!**/__pycache__"
+    "pyproject.toml", "CMakeLists.txt", "csrc/**", "crowdserve/**", "!**/__pycache__"
 )
 image = (
     modal.Image.debian_slim(python_version="3.11")

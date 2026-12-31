@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace servellm {
+namespace crowdserve {
 class PrefixCacheTestAccessor;
 
 class PrefixCache {

@@ -16,28 +16,28 @@ from typing import TYPE_CHECKING, Protocol
 
 import torch
 
-from servellm import _runtime
-from servellm.config import EngineConfig
-from servellm.decode_graphs import DecodeGraphs, only_decodes
-from servellm.kernels.paged_attention import triton_available
-from servellm.model.loader import load_model
-from servellm.runtime import (
+from crowdserve import _runtime
+from crowdserve.config import EngineConfig
+from crowdserve.decode_graphs import DecodeGraphs, only_decodes
+from crowdserve.kernels.paged_attention import triton_available
+from crowdserve.model.loader import load_model
+from crowdserve.runtime import (
     BLOCK_SIZE,
     SchedulerOutput,
     allocate_kv_cache,
     compute_num_blocks,
     to_model_inputs,
 )
-from servellm.sampling import SamplingParams, is_greedy, sample_batch
+from crowdserve.sampling import SamplingParams, is_greedy, sample_batch
 
 if TYPE_CHECKING:
-    from servellm.model.llama import LlamaModel
+    from crowdserve.model.llama import LlamaModel
 
 logger = logging.getLogger(__name__)
 
 
 class TokenizerLike(Protocol):
-    """What the engine needs from a tokenizer (servellm.tokenizer.Tokenizer, or a test stand-in)."""
+    """What the engine needs from a tokenizer (crowdserve.tokenizer.Tokenizer, or a test stand-in)."""
 
     stop_token_ids: set[int]
 
@@ -102,7 +102,7 @@ class LLMEngine:
         self.model.eval()
 
         if tokenizer is None:
-            from servellm.tokenizer import Tokenizer
+            from crowdserve.tokenizer import Tokenizer
 
             tokenizer = Tokenizer(config.model_path)
         self.tokenizer = tokenizer

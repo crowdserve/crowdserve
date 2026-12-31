@@ -94,8 +94,8 @@ class Attention(nn.Module):
     ) -> torch.Tensor:
 
         if attn_metadata is not None:
-            from servellm.kernels.paged_attention import step_attention
-            from servellm.kernels.reference import write_kv
+            from crowdserve.kernels.paged_attention import step_attention
+            from crowdserve.kernels.reference import write_kv
 
             q = self.q_proj(x).view(-1, self.num_heads, self.head_dim)
             k = self.k_proj(x).view(-1, self.num_kv_heads, self.head_dim)
@@ -326,7 +326,7 @@ class LlamaModel(nn.Module):
         attn_metadata=None,
     ) -> torch.Tensor:
 
-        from servellm.runtime import AttentionMetadata
+        from crowdserve.runtime import AttentionMetadata
 
         if isinstance(attn_metadata, AttentionMetadata):
             hidden_states = self.model(

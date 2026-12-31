@@ -3,11 +3,11 @@ from typing import ClassVar
 import pytest
 import torch
 
-from servellm.config import EngineConfig
-from servellm.generation import generate
-from servellm.model.llama import LlamaModel
-from servellm.model.loader import load_model
-from servellm.sampling import SamplingParams
+from crowdserve.config import EngineConfig
+from crowdserve.generation import generate
+from crowdserve.model.llama import LlamaModel
+from crowdserve.model.loader import load_model
+from crowdserve.sampling import SamplingParams
 
 PROMPT_IDS = list(range(1000, 1012))
 
@@ -105,7 +105,7 @@ def test_seeded_sampling_is_reproducible(tiny_config, tiny_hf):
 def test_real_model_greedy_text_matches_transformers(weights_dir):
     from transformers import AutoModelForCausalLM
 
-    from servellm.tokenizer import Tokenizer
+    from crowdserve.tokenizer import Tokenizer
 
     tokenizer = Tokenizer(str(weights_dir))
     model = load_model(EngineConfig(model_path=str(weights_dir), device="cpu", num_blocks=256))

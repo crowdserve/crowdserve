@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import torch
 
-WEIGHTS_ENV = "SERVELLM_WEIGHTS"
+WEIGHTS_ENV = "CROWDSERVE_WEIGHTS"
 TOKENIZER_REPO = "Qwen/Qwen2.5-0.5B-Instruct"
 TOKENIZER_FILES = [
     "tokenizer.json",

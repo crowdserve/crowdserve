@@ -5,7 +5,7 @@ from __future__ import annotations
 import torch
 import torch.nn.functional as F
 
-from servellm.runtime import PromptGroup
+from crowdserve.runtime import PromptGroup
 
 
 def prompt_attention(

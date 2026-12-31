@@ -10,8 +10,8 @@ import numpy as np
 import torch
 
 if TYPE_CHECKING:
-    from servellm.config import EngineConfig
-    from servellm.model.llama import LlamaModel
+    from crowdserve.config import EngineConfig
+    from crowdserve.model.llama import LlamaModel
 
 BLOCK_SIZE = 16
 MAX_GROUP_KEYS = 32_768

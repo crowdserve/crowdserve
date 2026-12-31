@@ -25,7 +25,7 @@ LOG_FOLDER = "gpu-run-logs"
 BEFORE = "/before"
 VERSIONS = "/versions"
 
-results = modal.Volume.from_name("servellm-gpu-results", create_if_missing=True)
+results = modal.Volume.from_name("crowdserve-gpu-results", create_if_missing=True)
 base_image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("build-essential", "git")
@@ -42,7 +42,7 @@ def with_repo(image: modal.Image) -> modal.Image:
     )
 
 
-app = modal.App("servellm-gpu-run", image=with_repo(base_image))
+app = modal.App("crowdserve-gpu-run", image=with_repo(base_image))
 
 BENCHMARKS = {
     "multi-turn": "benchmarks/benchmark_multi_turn.py",
@@ -57,7 +57,7 @@ CHANGE = "change"
 
 def run_logged(command: str, folder: Path, name: str, commit: str) -> int:
     folder.mkdir(parents=True, exist_ok=True)
-    environment = f"export SERVELLM_WEIGHTS={WEIGHTS} SERVELLM_COMMIT={commit}"
+    environment = f"export CROWDSERVE_WEIGHTS={WEIGHTS} CROWDSERVE_COMMIT={commit}"
     script = f"set -e; nvidia-smi; cd {REPO}; {environment}; {command}"
     with (folder / f"{name}.log").open("w", encoding="utf-8") as log:
         process = subprocess.Popen(
@@ -77,7 +77,7 @@ def change_command(before_commit: str, archive: bytes) -> str:
         files.extractall(BEFORE, filter="data")
     install = "pip install --quiet --no-deps --target"
     return (
-        f"pip uninstall --quiet --yes servellm; {install} {VERSIONS}/before {BEFORE}; "
+        f"pip uninstall --quiet --yes crowdserve; {install} {VERSIONS}/before {BEFORE}; "
         f"{install} {VERSIONS}/after {REPO}; export PYTHONPATH={VERSIONS}/after; "
         f"python benchmarks/benchmark_engine.py --parts hugging-face --model {WEIGHTS}; "
         f"python benchmarks/benchmark_change.py --before {VERSIONS}/before "

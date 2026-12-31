@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import torch
 from safetensors.torch import load_file
 
-from servellm.config import EngineConfig
-from servellm.model.llama import LlamaModel
+from crowdserve.config import EngineConfig
+from crowdserve.model.llama import LlamaModel
 
 EXPECTED_ROPE_THETA = 1_000_000.0
 

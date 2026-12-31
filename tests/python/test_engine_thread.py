@@ -4,9 +4,9 @@ import pytest
 from test_engine import make_engine
 from test_sampling import replace_sampling
 
-from servellm.engine import generate
-from servellm.engine_thread import EngineThread
-from servellm.sampling import SamplingParams
+from crowdserve.engine import generate
+from crowdserve.engine_thread import EngineThread
+from crowdserve.sampling import SamplingParams
 
 TIMEOUT = 30
 PARAMS = SamplingParams(temperature=0, max_tokens=8)

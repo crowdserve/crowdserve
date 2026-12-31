@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace servellm {
+namespace crowdserve {
 class Runtime {
 public:
     Runtime(

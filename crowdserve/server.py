@@ -18,10 +18,10 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from servellm.config import EngineConfig
-from servellm.engine import LLMEngine, RequestOutput
-from servellm.engine_thread import EngineThread, RequestHandle
-from servellm.sampling import SamplingParams
+from crowdserve.config import EngineConfig
+from crowdserve.engine import LLMEngine, RequestOutput
+from crowdserve.engine_thread import EngineThread, RequestHandle
+from crowdserve.sampling import SamplingParams
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +119,7 @@ class ServerState:
 
 
 def _load_default_tokenizer(config: EngineConfig):
-    from servellm.tokenizer import Tokenizer
+    from crowdserve.tokenizer import Tokenizer
 
     return Tokenizer(config.model_path)
 
@@ -137,7 +137,7 @@ def create_app(
         threading.Thread(
             target=state.load,
             args=(load_engine, load_tokenizer),
-            name="servellm-load",
+            name="crowdserve-load",
             daemon=True,
         ).start()
         yield
@@ -495,7 +495,7 @@ def _messages(body: dict) -> list[dict]:
 
 
 def parse_args(argv: list[str] | None = None) -> tuple[EngineConfig, str, int]:
-    parser = argparse.ArgumentParser(prog="python -m servellm.server")
+    parser = argparse.ArgumentParser(prog="python -m crowdserve.server")
     parser.add_argument("--model", required=True)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)

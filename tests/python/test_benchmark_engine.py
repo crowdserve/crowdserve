@@ -10,11 +10,11 @@ from test_benchmark_multi_turn import ChatTokenizer
 from test_decode_graphs import use_stand_in_graphs
 from test_engine import make_engine
 
-import servellm.engine as engine_module
-import servellm.tokenizer
-from servellm.config import EngineConfig
-from servellm.engine import LLMEngine
-from servellm.model.loader import load_model
+import crowdserve.engine as engine_module
+import crowdserve.tokenizer
+from crowdserve.config import EngineConfig
+from crowdserve.engine import LLMEngine
+from crowdserve.model.loader import load_model
 
 TOKENS = (1000, 3000)
 
@@ -44,7 +44,7 @@ def small_options(script, **changes):
 @pytest.fixture
 def make(script, tiny_checkpoint, monkeypatch):
     config = EngineConfig(model_path=str(tiny_checkpoint), device="cpu", num_blocks=256)
-    monkeypatch.setattr(servellm.tokenizer, "Tokenizer", ChatTokenizer)
+    monkeypatch.setattr(crowdserve.tokenizer, "Tokenizer", ChatTokenizer)
     return script.engine_maker(config, load_model(config))
 
 
@@ -165,7 +165,7 @@ def test_prefix_cache_scenarios(script, make):
 
 
 def test_command_writes_every_part(script, tiny_checkpoint, tmp_path, monkeypatch):
-    monkeypatch.setattr(servellm.tokenizer, "Tokenizer", ChatTokenizer)
+    monkeypatch.setattr(crowdserve.tokenizer, "Tokenizer", ChatTokenizer)
     monkeypatch.setattr(script, "RESULTS_DIR", tmp_path)
     monkeypatch.setattr(script, "DEFAULTS", small_options(script))
     monkeypatch.setattr(
@@ -290,7 +290,7 @@ def test_parts_worth_a_change(step_script):
 
 
 def test_step_command(step_script, script, tiny_checkpoint, tmp_path, monkeypatch):
-    monkeypatch.setattr(servellm.tokenizer, "Tokenizer", ChatTokenizer)
+    monkeypatch.setattr(crowdserve.tokenizer, "Tokenizer", ChatTokenizer)
     monkeypatch.setattr(step_script, "RESULTS_DIR", tmp_path)
     monkeypatch.setattr(step_script, "DEFAULTS", step_options(step_script, concurrency=(2,)))
     command = f"--model {tiny_checkpoint} --device cpu --num-blocks 64 --warmup-runs 0 --runs 1"

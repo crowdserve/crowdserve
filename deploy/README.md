@@ -1,4 +1,4 @@
-# How to deploy ServeLLM
+# How to deploy CrowdServe
 
 From nothing to a running demo at an address like `https://my-demo.duckdns.org`. Plan about 90 minutes for the first time. Afterwards a demo starts with one click.
 
@@ -31,7 +31,7 @@ There are four secrets: the Modal key, the DuckDNS token, the API key of the dem
 You need Python 3.11 or newer, Git, a payment card (AWS asks for one) and a phone for two-factor login. **On Windows, type every command into Git Bash**, not into PowerShell: PowerShell writes the key file in another format.
 
 ```bash
-cd ServeLLM
+cd CrowdServe
 git checkout main
 git pull
 python -m venv .venv
@@ -62,7 +62,7 @@ On Linux and macOS the fifth line is `source .venv/bin/activate`. After opening 
 5. Make the Modal key. It goes straight into a file and is not shown:
 
    ```bash
-   python -m modal workspace proxy-tokens create --name servellm-demo --json > deploy/.env.json
+   python -m modal workspace proxy-tokens create --name crowdserve-demo --json > deploy/.env.json
    ```
 
 6. Allow the key to reach the engines. The first command shows its ID, which starts with `wk-`. Put it into the second one:
@@ -100,10 +100,10 @@ On Linux and macOS the fifth line is `source .venv/bin/activate`. After opening 
 
    | Field | Value |
    |---|---|
-   | Name | `servellm-demo` |
+   | Name | `crowdserve-demo` |
    | Image | Ubuntu Server 24.04 LTS, 64-bit (x86) |
    | Instance type | `t3.micro` |
-   | Key pair | "Create new key pair", name `servellm-demo`, type ED25519, format `.pem`. The file is downloaded once, keep it |
+   | Key pair | "Create new key pair", name `crowdserve-demo`, type ED25519, format `.pem`. The file is downloaded once, keep it |
    | Allow SSH traffic from | **My IP** |
    | Allow HTTPS traffic from the internet | yes |
    | Allow HTTP traffic from the internet | yes, it is needed for the certificate |
@@ -115,7 +115,7 @@ On Linux and macOS the fifth line is `source .venv/bin/activate`. After opening 
 7. Protect the key file, otherwise SSH refuses it:
 
    ```bash
-   chmod 400 ~/Downloads/servellm-demo.pem
+   chmod 400 ~/Downloads/crowdserve-demo.pem
    ```
 
 ## 4. The router on the server (10 minutes)
@@ -131,7 +131,7 @@ On Linux and macOS the fifth line is `source .venv/bin/activate`. After opening 
 2. Install everything on the server, with its address from step 3:
 
    ```bash
-   bash deploy/aws/install.sh 203.0.113.10 ~/Downloads/servellm-demo.pem
+   bash deploy/aws/install.sh 203.0.113.10 ~/Downloads/crowdserve-demo.pem
    ```
 
    This copies the router to the server, installs Docker and starts the demo. **From now on the GPUs cost money**, until the server is off.
@@ -165,26 +165,26 @@ Any OpenAI client works too, with `https://my-demo.duckdns.org/v1` as its base U
 
 ## When something does not work
 
-To look at the server: `ssh -i ~/Downloads/servellm-demo.pem ubuntu@ADDRESS`. The address is a new one after every start.
+To look at the server: `ssh -i ~/Downloads/crowdserve-demo.pem ubuntu@ADDRESS`. The address is a new one after every start.
 
 | What you see | What to do |
 |---|---|
 | `the key is refused (401)` | Step 1.6: the key is not allowed for `main` yet |
-| `last answer: 503` for more than 5 minutes | `python -m modal container list` shows whether Modal has a GPU for us (`Pending` means not yet), `python -m modal server logs servellm-engines/EngineA` shows errors of the engine |
+| `last answer: 503` for more than 5 minutes | `python -m modal container list` shows whether Modal has a GPU for us (`Pending` means not yet), `python -m modal server logs crowdserve-engines/EngineA` shows errors of the engine |
 | `workspace ... is disabled` | The usage limit of Modal is reached |
 | `ssh: Connection timed out` | Your own address has changed. EC2, the instance, "Security", the security group, "Edit inbound rules", SSH: choose "My IP" again |
 | `UNPROTECTED PRIVATE KEY FILE` | Step 3.7 |
 | `DuckDNS did not accept the name or the token` | Run step 4 again with the right name and token |
 | `last answer: gaierror` or `SSLError` in `check.py` | The name or the certificate is not ready yet. If it lasts more than 5 minutes, look at the two lines below |
-| The demo did not start | On the server: `sudo journalctl -u servellm-demo -n 50` |
-| Something else on the server | On the server: `cd servellm/deploy/aws && sudo docker compose logs --tail 50` |
+| The demo did not start | On the server: `sudo journalctl -u crowdserve-demo -n 50` |
+| Something else on the server | On the server: `cd crowdserve/deploy/aws && sudo docker compose logs --tail 50` |
 
 To change the API key, the name or the number of engines, run both commands of step 4 again.
 
 ## Remove everything
 
 1. EC2: "Instance state", "Terminate instance". This also deletes its disk.
-2. `python -m modal app stop servellm-engines`
+2. `python -m modal app stop crowdserve-engines`
 3. `python -m modal workspace proxy-tokens delete wk-ID_OF_THE_KEY`
 4. Delete `deploy/.env.json`, `deploy/aws/.env` and the `.pem` file.
 

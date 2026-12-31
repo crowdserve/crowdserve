@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING
 import numpy as np
 import torch
 
-from servellm.config import EngineConfig
-from servellm.runtime import BLOCK_SIZE, AttentionMetadata, SchedulerOutput
+from crowdserve.config import EngineConfig
+from crowdserve.runtime import BLOCK_SIZE, AttentionMetadata, SchedulerOutput
 
 if TYPE_CHECKING:
-    from servellm.model.llama import KVCache, LlamaModel
+    from crowdserve.model.llama import KVCache, LlamaModel
 
 
 def graph_sizes(max_num_seqs: int) -> list[int]:

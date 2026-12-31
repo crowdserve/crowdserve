@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace servellm {
+namespace crowdserve {
 enum class RequestStatus {
     kWaiting,
     kRunning,

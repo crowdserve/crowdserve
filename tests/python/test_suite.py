@@ -306,7 +306,7 @@ def test_script_step_keeps_its_reports(suite, plans, where, tmp_path, monkeypatc
     (results / "old.md").write_text("old")
     os.utime(results / "old.md", (0, 0))
     (step,) = job(plans, "script").steps
-    command = f"echo $SERVELLM_WEIGHTS; echo new > {results}/new.md"
+    command = f"echo $CROWDSERVE_WEIGHTS; echo new > {results}/new.md"
     monkeypatch.setattr(suite, "RESULTS_DIR", results)
     monkeypatch.setattr(suite, "COMMANDS", {step.id: command})
     result = suite.run_command(step, where, quick=True)

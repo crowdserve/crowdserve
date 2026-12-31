@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace servellm {
+namespace crowdserve {
 class BlockAllocator {
 public:
 

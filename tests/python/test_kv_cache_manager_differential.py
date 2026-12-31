@@ -1,17 +1,17 @@
 import random
 
 import pytest
-from servellm._runtime import BlockAllocator as CppBlockAllocator
-from servellm._runtime import BlockPool as CppBlockPool
-from servellm._runtime import CacheEvictor as CppCacheEvictor
-from servellm._runtime import KVCacheManager as CppKVCacheManager
-from servellm._runtime import PrefixCache as CppPrefixCache
+from crowdserve._runtime import BlockAllocator as CppBlockAllocator
+from crowdserve._runtime import BlockPool as CppBlockPool
+from crowdserve._runtime import CacheEvictor as CppCacheEvictor
+from crowdserve._runtime import KVCacheManager as CppKVCacheManager
+from crowdserve._runtime import PrefixCache as CppPrefixCache
 
-from servellm.reference.allocator import BlockAllocator as PyBlockAllocator
-from servellm.reference.allocator import BlockPool as PyBlockPool
-from servellm.reference.cache_evictor import CacheEvictor as PyCacheEvictor
-from servellm.reference.kv_cache_manager import KVCacheManager as PyKVCacheManager
-from servellm.reference.prefix_cache import PrefixCache as PyPrefixCache
+from crowdserve.reference.allocator import BlockAllocator as PyBlockAllocator
+from crowdserve.reference.allocator import BlockPool as PyBlockPool
+from crowdserve.reference.cache_evictor import CacheEvictor as PyCacheEvictor
+from crowdserve.reference.kv_cache_manager import KVCacheManager as PyKVCacheManager
+from crowdserve.reference.prefix_cache import PrefixCache as PyPrefixCache
 
 BLOCK_SIZE = 16
 NAMESPACE_HASH = 123456789

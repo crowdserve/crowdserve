@@ -11,7 +11,7 @@ from test_benchmark_multi_turn import ChatTokenizer
 from test_router import run_router
 from test_server import serve, wait_until
 
-import servellm.tokenizer
+import crowdserve.tokenizer
 
 FAKE_SERVER = """
 import json, sys
@@ -143,7 +143,7 @@ def test_command_starts_and_stops_every_process(script, tmp_path, monkeypatch):
     monkeypatch.setattr(script, "server_command", server_command)
     monkeypatch.setattr(script, "RESULTS_DIR", tmp_path)
     monkeypatch.setattr(script, "POLICIES", ("prefix-aware",))
-    monkeypatch.setattr(servellm.tokenizer, "Tokenizer", ChatTokenizer)
+    monkeypatch.setattr(crowdserve.tokenizer, "Tokenizer", ChatTokenizer)
     command = "--model secret-path --device cpu --num-blocks 8 --users 1 --turns 2 --max-tokens 1"
     monkeypatch.setattr(script.time, "sleep", lambda seconds, sleep=time.sleep: sleep(seconds / 10))
     script.main(f"{command} --warmup-runs 0 --runs 1".split())

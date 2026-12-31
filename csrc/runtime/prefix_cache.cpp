@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace servellm {
+namespace crowdserve {
 namespace {
 constexpr std::uint64_t kFnvOffsetBasis = 14695981039346656037ULL;
 constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
@@ -89,7 +89,7 @@ std::uint64_t PrefixCache::namespace_hash(
     std::uint32_t block_size
 ) {
     const std::string value =
-        "servellm-kv-v1|" +
+        "crowdserve-kv-v1|" +
         model_id + "|" +
         revision + "|" +
         dtype + "|" +

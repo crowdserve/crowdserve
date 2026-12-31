@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace servellm {
+namespace crowdserve {
 struct SchedulerOutput {
     std::vector<std::uint64_t> request_ids;
     std::vector<std::uint8_t> is_prefill;

@@ -37,7 +37,7 @@ jobs:
       - name: Lint
         run: ruff check . && ruff format --check .
 
-      # D-033: tests marked hf_weights skip here because SERVELLM_WEIGHTS is unset.
+      # D-033: tests marked hf_weights skip here because CROWDSERVE_WEIGHTS is unset.
       - name: Python tests
         run: pytest -q
 
@@ -59,8 +59,8 @@ jobs:
       - name: Configure CMake
         run: |
           cmake -S . -B build-tests \
-            -DSERVELLM_BUILD_TESTS=ON \
-            -DSERVELLM_ENABLE_SANITIZERS=ON \
+            -DCROWDSERVE_BUILD_TESTS=ON \
+            -DCROWDSERVE_ENABLE_SANITIZERS=ON \
             -DPython_EXECUTABLE="$(which python)" \
             -Dpybind11_DIR="$(python -m pybind11 --cmakedir)"
 

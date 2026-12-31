@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import dataclass
 
-from servellm.router.tree import RadixTree
+from crowdserve.router.tree import RadixTree
 
 POLICIES = ("prefix-aware", "least-loaded", "round-robin")
 MAX_TREE_CHARS = 1_000_000

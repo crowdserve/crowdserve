@@ -1,7 +1,7 @@
 import torch
 
-from servellm.kernels.reference import paged_attention, write_kv
-from servellm.runtime import AttentionMetadata
+from crowdserve.kernels.reference import paged_attention, write_kv
+from crowdserve.runtime import AttentionMetadata
 
 
 def test_write_kv_maps_tokens_to_physical_slots():
@@ -270,8 +270,8 @@ def test_paged_pipeline_matches_contiguous_attention_with_real_manager():
 
     import torch.nn.functional as F
 
-    from servellm import _runtime as rt
-    from servellm.runtime import BLOCK_SIZE, ScheduledRequest, build_batch, to_model_inputs
+    from crowdserve import _runtime as rt
+    from crowdserve.runtime import BLOCK_SIZE, ScheduledRequest, build_batch, to_model_inputs
 
     num_blocks, num_heads, num_kv_heads, head_dim = 64, 4, 2, 8
     groups = num_heads // num_kv_heads

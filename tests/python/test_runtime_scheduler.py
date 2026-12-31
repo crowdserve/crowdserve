@@ -2,7 +2,7 @@ import random
 
 import numpy as np
 import pytest
-from servellm._runtime import Runtime
+from crowdserve._runtime import Runtime
 
 BLOCK_SIZE = 16
 NAMESPACE_HASH = 123456789

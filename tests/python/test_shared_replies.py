@@ -7,8 +7,8 @@ from test_engine import ByteTokenizer, RecordingRuntime, concurrent_prompts, mak
 from test_generation import IdTokenizer
 from test_sampling import replace_sampling
 
-from servellm.engine import generate
-from servellm.sampling import SamplingParams
+from crowdserve.engine import generate
+from crowdserve.sampling import SamplingParams
 
 PROMPT = list(range(1000, 1020))
 GREEDY = SamplingParams(temperature=0, max_tokens=12)

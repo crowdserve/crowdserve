@@ -5,7 +5,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace servellm {
+namespace crowdserve {
 BlockAllocator::BlockAllocator(BlockPool& pool) : pool_(pool) {}
 
 std::vector<BlockId> BlockAllocator::allocate(std::size_t count) {

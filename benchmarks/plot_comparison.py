@@ -8,14 +8,14 @@ import statistics
 from pathlib import Path
 
 NAMES = {
-    "servellm": "ServeLLM",
+    "crowdserve": "CrowdServe",
     "vllm": "vLLM",
     "sglang": "SGLang",
     "hugging-face": "Hugging Face",
 }
-ENGINES = ("servellm", "vllm", "sglang")
+ENGINES = ("crowdserve", "vllm", "sglang")
 COLORS = {
-    "servellm": "#257de0",
+    "crowdserve": "#257de0",
     "vllm": "#f47230",
     "sglang": "#00b894",
     "hugging-face": "#8a8a8a",
@@ -26,15 +26,15 @@ STARTS = {
     "startup_kept": "Later starts, compiled files kept",
 }
 CROWD_LINES = {
-    "default": ("ServeLLM, default", "servellm", (0, (5, 3))),
+    "default": ("CrowdServe, default", "crowdserve", (0, (5, 3))),
     "sglang": ("SGLang", "sglang", "solid"),
     "vllm": ("vLLM", "vllm", "solid"),
-    "sharing": ("ServeLLM, shared replies", "servellm", "solid"),
+    "sharing": ("CrowdServe, shared replies", "crowdserve", "solid"),
 }
 STYLE = {
     "font.family": "DejaVu Sans",
     "font.size": 10,
-    "svg.hashsalt": "servellm",
+    "svg.hashsalt": "crowdserve",
     "text.color": INK,
     "axes.labelcolor": SECONDARY_INK,
     "xtick.color": SECONDARY_INK,
@@ -100,8 +100,10 @@ def crowd_seconds(suite: list[dict]) -> dict[str, dict[int, float]]:
 
     Until D-076 sharing was on by default, and the run without it had a name of its own.
     """
-    before = any(result["name"] == "servellm-no-sharing" for result in suite)
-    own = ("servellm-no-sharing", "servellm") if before else ("servellm", "servellm-sharing")
+    before = any(result["name"] == "crowdserve-no-sharing" for result in suite)
+    own = (
+        ("crowdserve-no-sharing", "crowdserve") if before else ("crowdserve", "crowdserve-sharing")
+    )
     names = {"default": own[0], "sglang": "sglang", "vllm": "vllm", "sharing": own[1]}
     return {
         line: medians(

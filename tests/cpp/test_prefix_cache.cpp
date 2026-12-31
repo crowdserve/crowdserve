@@ -11,7 +11,7 @@
 #include <tuple>
 #include <vector>
 
-namespace servellm {
+namespace crowdserve {
 class PrefixCacheTestAccessor {
 public:
     using EntrySnapshot = std::tuple<
@@ -97,7 +97,7 @@ public:
 
 }
 
-using namespace servellm;
+using namespace crowdserve;
 
 namespace {
 constexpr BlockId kRootParentId = 0xFFFFFFFF;
@@ -164,7 +164,7 @@ TEST(PrefixCacheTest, NamespaceHashMatchesKnownVector) {
         16
     );
 
-    EXPECT_EQ(hash, 0x56a9cb1ecfef88a4ULL);
+    EXPECT_EQ(hash, 0xb56f07d7fc0f4092ULL);
 }
 
 TEST(PrefixCacheTest, OneBlockHashMatchesKnownVector) {
@@ -181,7 +181,7 @@ TEST(PrefixCacheTest, OneBlockHashMatchesKnownVector) {
     const auto hashes = cache.block_hashes(tokens);
 
     ASSERT_EQ(hashes.size(), 1);
-    EXPECT_EQ(hashes[0], 0x2fbad70cb03e6ddfULL);
+    EXPECT_EQ(hashes[0], 0x9aeb146f9ca5f70eULL);
 }
 
 TEST(PrefixCacheTest, PartialBlocksAreIgnored) {

@@ -1,6 +1,6 @@
 """Checks one engine of `modal_engines.py`, above all what Modal's documentation leaves open (D-077).
 
-python -m modal workspace proxy-tokens create --name servellm-demo --json > deploy/.env.json
+python -m modal workspace proxy-tokens create --name crowdserve-demo --json > deploy/.env.json
 python deploy/check_engines.py
 
 The first command writes the Modal key into a file that git ignores. Nothing here prints the key.
@@ -20,7 +20,7 @@ from collections.abc import Callable, Collection, Iterator
 from pathlib import Path
 from urllib.parse import urlsplit
 
-APP = "servellm-engines"
+APP = "crowdserve-engines"
 KEY_FILE = Path(__file__).with_name(".env.json")
 PROMPT = "Write a long story about a lighthouse."
 WAKE_LIMIT_SECONDS = 600

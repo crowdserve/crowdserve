@@ -9,7 +9,7 @@ python scripts/gpu_suite_modal.py
 python scripts/gpu_suite_modal.py --status
 python scripts/gpu_suite_modal.py --download
 python scripts/gpu_suite_modal.py --resume
-python -m modal app stop servellm-suite
+python -m modal app stop crowdserve-suite
 """
 
 import argparse
@@ -41,7 +41,7 @@ from modal.volume import FileEntryType
 sys.path.insert(0, str(LOCAL_REPO / "benchmarks"))
 from suite_plan import BUDGET_DOLLARS, QUICK_BUDGET_DOLLARS, Job, dollars, estimate, plan, run_jobs
 
-NAME = "servellm-suite"
+NAME = "crowdserve-suite"
 DATA = "/data"
 CONTAINERS = 4
 QUICK_CONTAINERS = 2
@@ -75,12 +75,12 @@ def download(name: str) -> str:
     )
 
 
-saved = modal.Volume.from_name("servellm-suite-results", create_if_missing=True)
+saved = modal.Volume.from_name("crowdserve-suite-results", create_if_missing=True)
 image = with_repo(
     engines_image.pip_install("cmake", "pybind11").run_commands(*map(download, DATASETS))
 ).run_commands(
-    install("servellm", f"servellm[cuda] @ file://{REPO}"),
-    f"cd {REPO} && cmake -S . -B build-tests -DSERVELLM_BUILD_TESTS=ON "
+    install("crowdserve", f"crowdserve[cuda] @ file://{REPO}"),
+    f"cd {REPO} && cmake -S . -B build-tests -DCROWDSERVE_BUILD_TESTS=ON "
     '-DPython_EXECUTABLE="$(which python)" '
     '-Dpybind11_DIR="$(python -m pybind11 --cmakedir)" && '
     "cmake --build build-tests --parallel 4",
@@ -106,9 +106,9 @@ def run_one(name: str, run: str, commit: str, quick: bool, call: str) -> None:
     """
     from suite import Where, run_job
 
-    os.environ["SERVELLM_COMMIT"] = commit
+    os.environ["CROWDSERVE_COMMIT"] = commit
     folder = Path(RESULTS) / run
-    where = Where(WEIGHTS, Path(ENGINES), Path(DATA), folder, Path("/tmp/servellm-suite"))
+    where = Where(WEIGHTS, Path(ENGINES), Path(DATA), folder, Path("/tmp/crowdserve-suite"))
     (job,) = [job for job in plan(quick) if job.name == name]
     finished = False
     try:

@@ -1,6 +1,6 @@
 """Compare the engine before and after a change, on one machine (M11b, D-056).
 
-The two folders each hold an installed `servellm` package:
+The two folders each hold an installed `crowdserve` package:
 
 pip install --no-deps --target <folder> <checkout>
 """
@@ -32,9 +32,9 @@ from benchmark_engine import (
     write_results,
 )
 
-import servellm
-import servellm.kernels.paged_attention as kernels
-from servellm.model.loader import load_model
+import crowdserve
+import crowdserve.kernels.paged_attention as kernels
+from crowdserve.model.loader import load_model
 
 ORDER = ("before", "after", "after", "before")
 DECIDING_CONCURRENCY = 32
@@ -47,16 +47,16 @@ METRICS = {
 
 
 def check_version(folder: Path) -> None:
-    package = Path(servellm.__file__).resolve()
+    package = Path(crowdserve.__file__).resolve()
     if not package.is_relative_to(folder.resolve()):
         raise RuntimeError(
             f"this would measure {package} instead of the version in {folder}; "
-            "an editable install of servellm hides other versions: uninstall it first"
+            "an editable install of crowdserve hides other versions: uninstall it first"
         )
 
 
 def measure_version(args: argparse.Namespace, options: Options) -> list[dict]:
-    from servellm.tokenizer import Tokenizer
+    from crowdserve.tokenizer import Tokenizer
 
     config = config_from(args)
     if config.device == "cuda" and not kernels.triton_available():

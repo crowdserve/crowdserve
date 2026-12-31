@@ -1,7 +1,7 @@
 """One engine's part of the in-process comparison (M11c, D-065).
 
 Runs inside that engine's own virtual environment, so it imports nothing from this project
-except `servellm` itself.
+except `crowdserve` itself.
 """
 
 from __future__ import annotations
@@ -16,10 +16,10 @@ MAX_MODEL_LEN = 4096
 NANO_VLLM_TEMPERATURES = (1.1e-10, 1e-8, 1e-6, 1e-4)
 
 
-class ServeLLM:
+class CrowdServe:
     def __init__(self, model: str) -> None:
-        from servellm.config import EngineConfig
-        from servellm.engine import LLMEngine
+        from crowdserve.config import EngineConfig
+        from crowdserve.engine import LLMEngine
 
         config = EngineConfig(
             model_path=model, max_model_len=MAX_MODEL_LEN, gpu_memory_fraction=MEMORY_FRACTION
@@ -27,7 +27,7 @@ class ServeLLM:
         self.engine = LLMEngine(config)
 
     def generate(self, prompts: list[list[int]], output_tokens: int) -> list[list[int]]:
-        from servellm.sampling import SamplingParams
+        from crowdserve.sampling import SamplingParams
 
         params = SamplingParams(temperature=0, max_tokens=output_tokens, ignore_eos=True)
         results = {self.engine.add_request(prompt, params): [] for prompt in prompts}
@@ -88,7 +88,7 @@ class HuggingFace:
         return output[:, input_ids.shape[1] :].tolist()
 
 
-ENGINES = {"servellm": ServeLLM, "nano-vllm": NanoVLLM, "hugging-face": HuggingFace}
+ENGINES = {"crowdserve": CrowdServe, "nano-vllm": NanoVLLM, "hugging-face": HuggingFace}
 
 
 def run(engine, work: dict) -> dict:

@@ -1,9 +1,9 @@
 import random
 
 import pytest
-from servellm._runtime import CacheEvictor as CppCacheEvictor
+from crowdserve._runtime import CacheEvictor as CppCacheEvictor
 
-from servellm.reference.cache_evictor import CacheEvictor as PyCacheEvictor
+from crowdserve.reference.cache_evictor import CacheEvictor as PyCacheEvictor
 
 
 def create_pair():

@@ -43,7 +43,7 @@ def chat(demo: Engine, messages: list[dict[str, str]]) -> tuple[int, str, str]:
         if response.status != 200:
             raise RuntimeError(f"status {response.status}: {text[:300]!r}")
         reply = json.loads(text)["choices"][0]["message"]["content"]
-        replica, route = (response.headers[f"x-servellm-{name}"] for name in ("replica", "route"))
+        replica, route = (response.headers[f"x-crowdserve-{name}"] for name in ("replica", "route"))
         return int(replica), route, reply
 
 

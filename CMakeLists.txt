@@ -1,7 +1,7 @@
 
 cmake_minimum_required(VERSION 3.18)
 
-project(ServeLLMRuntime LANGUAGES CXX)
+project(CrowdServeRuntime LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,17 +31,17 @@ target_include_directories(_runtime PRIVATE
 )
 
 install(TARGETS _runtime
-    LIBRARY DESTINATION servellm
-    RUNTIME DESTINATION servellm
+    LIBRARY DESTINATION crowdserve
+    RUNTIME DESTINATION crowdserve
 )
 
 # --------------------------------------------------
 # C++ Unit Tests
 # --------------------------------------------------
 
-option(SERVELLM_BUILD_TESTS "Build C++ unit tests" OFF)
+option(CROWDSERVE_BUILD_TESTS "Build C++ unit tests" OFF)
 
-if(SERVELLM_BUILD_TESTS)
+if(CROWDSERVE_BUILD_TESTS)
 
     include(FetchContent)
 
@@ -55,7 +55,7 @@ if(SERVELLM_BUILD_TESTS)
     enable_testing()
     include(GoogleTest)
 
-    option(SERVELLM_ENABLE_SANITIZERS
+    option(CROWDSERVE_ENABLE_SANITIZERS
         "Enable AddressSanitizer and UndefinedBehaviorSanitizer"
         OFF
     )
@@ -144,7 +144,7 @@ if(SERVELLM_BUILD_TESTS)
     # Sanitizers
     # --------------------------------------------------
 
-    if(SERVELLM_ENABLE_SANITIZERS)
+    if(CROWDSERVE_ENABLE_SANITIZERS)
 
         if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 

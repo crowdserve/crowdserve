@@ -21,12 +21,12 @@ from pathlib import Path
 
 import torch
 
-from servellm.config import EngineConfig
-from servellm.engine import LLMEngine
-from servellm.engine_thread import EngineThread
-from servellm.kernels.paged_attention import triton, triton_available
-from servellm.model.loader import load_model
-from servellm.sampling import SamplingParams
+from crowdserve.config import EngineConfig
+from crowdserve.engine import LLMEngine
+from crowdserve.engine_thread import EngineThread
+from crowdserve.kernels.paged_attention import triton, triton_available
+from crowdserve.model.loader import load_model
+from crowdserve.sampling import SamplingParams
 
 RESULTS_DIR = Path(__file__).parent / "results"
 
@@ -327,7 +327,7 @@ def cpu_name(path: Path = Path("/proc/cpuinfo")) -> str:
 def environment(config: EngineConfig) -> dict:
     cuda = config.device == "cuda"
     return {
-        "commit": os.environ.get("SERVELLM_COMMIT")
+        "commit": os.environ.get("CROWDSERVE_COMMIT")
         or command_output("git", "rev-parse", "--short", "HEAD")
         or "unknown",
         "date": str(datetime.now(UTC).date()),
@@ -414,7 +414,7 @@ def write_results(results: dict, directory: Path) -> Path:
 
 
 def main(argv: list[str] | None = None) -> None:
-    from servellm.tokenizer import Tokenizer
+    from crowdserve.tokenizer import Tokenizer
 
     defaults = Options()
     parser = argparse.ArgumentParser()

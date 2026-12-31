@@ -3,9 +3,9 @@ import random
 
 import pytest
 
-from servellm.router.__main__ import parse_args
-from servellm.router.policy import Replica, Router
-from servellm.router.tree import RadixTree
+from crowdserve.router.__main__ import parse_args
+from crowdserve.router.policy import Replica, Router
+from crowdserve.router.tree import RadixTree
 
 
 def test_tree_matches_reference_on_random_texts():

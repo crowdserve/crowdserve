@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace servellm;
+using namespace crowdserve;
 
 TEST(CacheEvictorTest, StartsEmpty) {
     CacheEvictor evictor;

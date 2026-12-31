@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace servellm {
+namespace crowdserve {
 using BlockId = std::uint32_t;
 
 class BlockAllocator;

@@ -17,15 +17,15 @@ from pathlib import Path
 import torch
 from benchmark_multi_turn import RESULTS_DIR, environment, percentile_90
 
-import servellm.kernels.paged_attention as kernels
-from servellm import _runtime
-from servellm.config import EngineConfig
-from servellm.engine import LLMEngine
-from servellm.engine_thread import EngineThread
-from servellm.model.loader import load_model
-from servellm.reference import allocator as python_allocator
-from servellm.reference import prefix_cache as python_prefix_cache
-from servellm.sampling import SamplingParams
+import crowdserve.kernels.paged_attention as kernels
+from crowdserve import _runtime
+from crowdserve.config import EngineConfig
+from crowdserve.engine import LLMEngine
+from crowdserve.engine_thread import EngineThread
+from crowdserve.model.loader import load_model
+from crowdserve.reference import allocator as python_allocator
+from crowdserve.reference import prefix_cache as python_prefix_cache
+from crowdserve.sampling import SamplingParams
 
 PARTS = ("sweep", "mixed", "hugging-face", "prefix-cache", "runtime")
 COUNTERS = ("prefix_cache_queries", "prefix_cache_hits", "reused_tokens", "num_evictions")
@@ -635,7 +635,7 @@ def config_from(args: argparse.Namespace) -> EngineConfig:
 
 
 def main(argv: list[str] | None = None) -> None:
-    from servellm.tokenizer import Tokenizer
+    from crowdserve.tokenizer import Tokenizer
 
     parser = argparse.ArgumentParser()
     add_common_arguments(parser)

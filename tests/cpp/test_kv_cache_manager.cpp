@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace servellm {
+namespace crowdserve {
 namespace {
 constexpr std::size_t kBlockSize = 16;
 constexpr std::uint64_t kNamespaceHash = 123456789ULL;

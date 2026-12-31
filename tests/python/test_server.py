@@ -20,11 +20,11 @@ from test_generation import IdTokenizer
 from test_runtime_scheduler import STATS_KEYS
 from test_sampling import replace_sampling
 
-import servellm.engine as engine_module
-from servellm.config import EngineConfig
-from servellm.engine import RequestOutput, generate
-from servellm.sampling import SamplingParams
-from servellm.server import (
+import crowdserve.engine as engine_module
+from crowdserve.config import EngineConfig
+from crowdserve.engine import RequestOutput, generate
+from crowdserve.sampling import SamplingParams
+from crowdserve.server import (
     ApiRequest,
     _Disconnected,
     _Outbox,
@@ -638,7 +638,7 @@ def test_failed_load_exits_with_1(tmp_path):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    command = [sys.executable, "-m", "servellm.server", "--model", str(tmp_path / "missing")]
+    command = [sys.executable, "-m", "crowdserve.server", "--model", str(tmp_path / "missing")]
     command += ["--device", "cpu", "--num-blocks", "8", "--port", str(port)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=120, check=False)
     assert result.returncode == 1

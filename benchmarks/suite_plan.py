@@ -32,44 +32,44 @@ class Part:
     repeats: int = 1
 
 
-ENGINES = {"servellm": 1.0, "vllm": 4.0, "sglang": 3.0}
+ENGINES = {"crowdserve": 1.0, "vllm": 4.0, "sglang": 3.0}
 PARTS = {
     "tests": Part({"gpu": 3, "python": 6, "cpp": 1}, {"gpu": 3, "python": 6, "cpp": 1}),
     "load": Part(
-        {"servellm": 8, "vllm": 8.5, "sglang": 7.5, "hugging-face": 3},
+        {"crowdserve": 8, "vllm": 8.5, "sglang": 7.5, "hugging-face": 3},
         ENGINES | {"hugging-face": 1},
         repeats=3,
     ),
     "quality": Part(
-        {"servellm": 3, "vllm": 4.5, "sglang": 4, "hugging-face": 7},
+        {"crowdserve": 3, "vllm": 4.5, "sglang": 4, "hugging-face": 7},
         ENGINES | {"hugging-face": 1},
     ),
     "crowd": Part(
-        {"servellm": 4, "servellm-sharing": 3, "vllm": 5, "sglang": 4.5},
-        ENGINES | {"servellm-sharing": 1},
+        {"crowdserve": 4, "crowdserve-sharing": 3, "vllm": 5, "sglang": 4.5},
+        ENGINES | {"crowdserve-sharing": 1},
         repeats=3,
     ),
-    "traffic": Part({"servellm": 13, "vllm": 15, "sglang": 14}, ENGINES, repeats=3),
+    "traffic": Part({"crowdserve": 13, "vllm": 15, "sglang": 14}, ENGINES, repeats=3),
     "switches": Part(
         dict.fromkeys(
             (
-                "servellm",
-                "servellm-no-graphs",
-                "servellm-no-prefix-cache",
-                "servellm-sharing",
-                "servellm-reply-cache",
+                "crowdserve",
+                "crowdserve-no-graphs",
+                "crowdserve-no-prefix-cache",
+                "crowdserve-sharing",
+                "crowdserve-reply-cache",
             ),
             2.2,
         ),
-        {"servellm": 1, "servellm-no-graphs": 1, "servellm-reply-cache": 1},
+        {"crowdserve": 1, "crowdserve-no-graphs": 1, "crowdserve-reply-cache": 1},
         repeats=3,
     ),
     "equal-limits": Part(
-        {"servellm-256": 3, "vllm-64": 5, "sglang-64": 4},
-        {"servellm-256": 1, "vllm-64": 2, "sglang-64": 2},
+        {"crowdserve-256": 3, "vllm-64": 5, "sglang-64": 4},
+        {"crowdserve-256": 1, "vllm-64": 2, "sglang-64": 2},
         repeats=3,
     ),
-    "soak": Part({"servellm": 17}, {"servellm": 2}),
+    "soak": Part({"crowdserve": 17}, {"crowdserve": 2}),
     "in-process": Part({"all": 8}, {"all": 5}),
     "startup-kept": Part({"all": 18}, {"all": 12}),
     "startup-deleted": Part({"all": 36}, {}),

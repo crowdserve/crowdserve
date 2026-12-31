@@ -1,5 +1,5 @@
-import servellm
+import crowdserve
 
 
 def test_version() -> None:
-    assert servellm.__version__
+    assert crowdserve.__version__

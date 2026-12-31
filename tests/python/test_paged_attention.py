@@ -10,14 +10,14 @@ from test_sampling import replace_sampling
 from test_step_attention import make_step
 from transformers import AutoModelForCausalLM
 
-import servellm.kernels.paged_attention as kernels
-from servellm.config import EngineConfig
-from servellm.engine import LLMEngine, generate
-from servellm.generation import generate as m2_generate
-from servellm.kernels.reference import paged_attention
-from servellm.sampling import SamplingParams
-from servellm.sampling import sample as greedy_sample
-from servellm.tokenizer import Tokenizer
+import crowdserve.kernels.paged_attention as kernels
+from crowdserve.config import EngineConfig
+from crowdserve.engine import LLMEngine, generate
+from crowdserve.generation import generate as m2_generate
+from crowdserve.kernels.reference import paged_attention
+from crowdserve.sampling import SamplingParams
+from crowdserve.sampling import sample as greedy_sample
+from crowdserve.tokenizer import Tokenizer
 
 pytestmark = pytest.mark.gpu
 

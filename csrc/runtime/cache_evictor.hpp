@@ -7,7 +7,7 @@
 #include <list>
 #include <unordered_map>
 
-namespace servellm {
+namespace crowdserve {
 class CacheEvictor {
 public:
     CacheEvictor() = default;

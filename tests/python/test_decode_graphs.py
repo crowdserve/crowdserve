@@ -7,12 +7,12 @@ import torch
 from test_engine import concurrent_expected, concurrent_prompts, make_engine  # noqa: F401
 from test_generation import IdTokenizer
 
-from servellm.config import EngineConfig
-from servellm.decode_graphs import DecodeGraphs, graph_sizes, only_decodes
-from servellm.engine import LLMEngine, generate
-from servellm.model.loader import load_model
-from servellm.runtime import BLOCK_SIZE, to_model_inputs
-from servellm.sampling import SamplingParams
+from crowdserve.config import EngineConfig
+from crowdserve.decode_graphs import DecodeGraphs, graph_sizes, only_decodes
+from crowdserve.engine import LLMEngine, generate
+from crowdserve.model.loader import load_model
+from crowdserve.runtime import BLOCK_SIZE, to_model_inputs
+from crowdserve.sampling import SamplingParams
 
 
 def use_stand_in_graphs(engine, monkeypatch) -> list[int]:

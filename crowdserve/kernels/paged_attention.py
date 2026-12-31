@@ -6,9 +6,9 @@ from dataclasses import replace
 
 import torch
 
-from servellm.kernels.prompt_attention import prompt_attention
-from servellm.kernels.reference import paged_attention
-from servellm.runtime import AttentionMetadata
+from crowdserve.kernels.prompt_attention import prompt_attention
+from crowdserve.kernels.reference import paged_attention
+from crowdserve.runtime import AttentionMetadata
 
 try:
     import triton

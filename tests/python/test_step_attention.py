@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 import torch
 
-import servellm.kernels.paged_attention as kernels
-from servellm.kernels.reference import paged_attention
-from servellm.runtime import SchedulerOutput, to_model_inputs
+import crowdserve.kernels.paged_attention as kernels
+from crowdserve.kernels.reference import paged_attention
+from crowdserve.runtime import SchedulerOutput, to_model_inputs
 
 SCALE = 0.25
 

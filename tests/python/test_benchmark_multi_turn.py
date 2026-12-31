@@ -8,9 +8,9 @@ import pytest
 from test_engine import make_engine
 from test_generation import IdTokenizer
 
-import servellm.tokenizer
-from servellm.engine import generate
-from servellm.sampling import SamplingParams
+import crowdserve.tokenizer
+from crowdserve.engine import generate
+from crowdserve.sampling import SamplingParams
 
 
 class ChatTokenizer(IdTokenizer):
@@ -59,7 +59,7 @@ def test_benchmark_shows_reuse_of_replies(script, tiny_checkpoint):
 
 
 def test_command_writes_both_result_files(script, tiny_checkpoint, tmp_path, monkeypatch):
-    monkeypatch.setattr(servellm.tokenizer, "Tokenizer", ChatTokenizer)
+    monkeypatch.setattr(crowdserve.tokenizer, "Tokenizer", ChatTokenizer)
     monkeypatch.setattr(script, "RESULTS_DIR", tmp_path)
     command = f"--model {tiny_checkpoint} --device cpu --num-blocks 64 --users 1 --turns 1"
     script.main(f"{command} --max-tokens 4 --warmup-runs 1 --runs 2 --seed 3".split())

@@ -7,7 +7,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace servellm {
+namespace crowdserve {
 KVCacheManager::KVCacheManager(
     BlockPool& pool,
     BlockAllocator& allocator,

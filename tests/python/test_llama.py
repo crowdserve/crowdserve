@@ -1,6 +1,6 @@
 import torch
 
-from servellm.model.llama import LlamaModel
+from crowdserve.model.llama import LlamaModel
 
 
 def build_tiny(tiny_config, tiny_hf) -> LlamaModel:

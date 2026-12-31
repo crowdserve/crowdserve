@@ -2,13 +2,13 @@ import random
 from functools import partial
 
 import pytest
-from servellm._runtime import BlockAllocator as CppBlockAllocator
-from servellm._runtime import BlockPool as CppBlockPool
-from servellm._runtime import PrefixCache as CppPrefixCache
+from crowdserve._runtime import BlockAllocator as CppBlockAllocator
+from crowdserve._runtime import BlockPool as CppBlockPool
+from crowdserve._runtime import PrefixCache as CppPrefixCache
 
-from servellm.reference.allocator import BlockAllocator as PyBlockAllocator
-from servellm.reference.allocator import BlockPool as PyBlockPool
-from servellm.reference.prefix_cache import PrefixCache as PyPrefixCache
+from crowdserve.reference.allocator import BlockAllocator as PyBlockAllocator
+from crowdserve.reference.allocator import BlockPool as PyBlockPool
+from crowdserve.reference.prefix_cache import PrefixCache as PyPrefixCache
 
 BLOCK_SIZE = 16
 ROOT_PARENT_ID = 0xFFFFFFFF
@@ -116,7 +116,7 @@ def test_namespace_hash_matches_known_vector():
         16,
     )
 
-    assert result == 0x56A9CB1ECFEF88A4
+    assert result == 0xB56F07D7FC0F4092
 
 
 def test_one_block_hash_matches_known_vector():
@@ -135,7 +135,7 @@ def test_one_block_hash_matches_known_vector():
     hashes = cache.block_hashes(tokens)
 
     assert len(hashes) == 1
-    assert hashes[0] == 0x2FBAD70CB03E6DDF
+    assert hashes[0] == 0x9AEB146F9CA5F70E
 
 
 def test_partial_blocks_are_ignored():

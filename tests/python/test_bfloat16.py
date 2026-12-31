@@ -8,12 +8,12 @@ from test_sampling import replace_sampling
 from torch.utils._python_dispatch import TorchDispatchMode
 from transformers import AutoModelForCausalLM
 
-from servellm.config import EngineConfig
-from servellm.engine import LLMEngine, generate
-from servellm.model.llama import RMSNorm, RotaryEmbedding, apply_rotary
-from servellm.model.loader import load_model
-from servellm.sampling import SamplingParams
-from servellm.sampling import sample as greedy_sample
+from crowdserve.config import EngineConfig
+from crowdserve.engine import LLMEngine, generate
+from crowdserve.model.llama import RMSNorm, RotaryEmbedding, apply_rotary
+from crowdserve.model.loader import load_model
+from crowdserve.sampling import SamplingParams
+from crowdserve.sampling import sample as greedy_sample
 
 
 def load(path, dtype):

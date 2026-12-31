@@ -5,9 +5,9 @@ import torch
 import torch.nn.functional as F
 from test_step_attention import SCALE, make_step
 
-import servellm.kernels.paged_attention as kernels
-from servellm.kernels.reference import paged_attention
-from servellm.runtime import MAX_GROUP_KEYS, MAX_GROUP_PAIRS, split_into_groups
+import crowdserve.kernels.paged_attention as kernels
+from crowdserve.kernels.reference import paged_attention
+from crowdserve.runtime import MAX_GROUP_KEYS, MAX_GROUP_PAIRS, split_into_groups
 
 
 def random_prompts(seed):
@@ -46,7 +46,7 @@ def test_groups_match_reference_and_never_read_padding(seed):
 
 @pytest.mark.parametrize("limit", ["MAX_GROUP_KEYS", "MAX_GROUP_PAIRS"])
 def test_small_limits_split_a_step_but_not_its_result(monkeypatch, limit):
-    monkeypatch.setattr(f"servellm.runtime.{limit}", 100)
+    monkeypatch.setattr(f"crowdserve.runtime.{limit}", 100)
     step = make_step([1, 40, 3, 20, 3], [30, 40, 19, 20, 3])
     assert len(step[3].prompt_groups) >= 2
     torch.testing.assert_close(

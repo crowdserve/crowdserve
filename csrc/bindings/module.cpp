@@ -14,7 +14,7 @@
 #include "runtime.hpp"
 
 namespace py = pybind11;
-using namespace servellm;
+using namespace crowdserve;
 
 namespace {
 template <typename T>
@@ -40,7 +40,7 @@ py::object to_python(const SchedulerOutput& output) {
     }
 
     py::object scheduler_output =
-        py::module_::import("servellm.runtime").attr("SchedulerOutput");
+        py::module_::import("crowdserve.runtime").attr("SchedulerOutput");
 
     return scheduler_output(
         py::arg("request_ids") = to_numpy(output.request_ids),
@@ -58,7 +58,7 @@ py::object to_python(const SchedulerOutput& output) {
 }
 
 PYBIND11_MODULE(_runtime, m) {
-    m.doc() = "ServeLLM native C++ runtime";
+    m.doc() = "CrowdServe native C++ runtime";
 
     py::class_<BlockPool>(m, "BlockPool")
         .def(py::init<std::size_t>())

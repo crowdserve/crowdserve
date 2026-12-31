@@ -27,7 +27,7 @@ from benchmark_multi_turn import (
     percentile_90,
 )
 
-from servellm.config import EngineConfig
+from crowdserve.config import EngineConfig
 
 POLICIES = ("round-robin", "least-loaded", "prefix-aware")
 START_TIMEOUT_SECONDS = 600
@@ -82,12 +82,12 @@ def run_turn(client: httpx.Client, messages: list[dict], number: int, options: O
     if not done:
         raise RuntimeError("The stream ended early")
 
-    matched, length = map(int, response.headers["x-servellm-match"].split("/"))
+    matched, length = map(int, response.headers["x-crowdserve-match"].split("/"))
     return Turn(
         number=number,
         text=text,
-        replica=response.headers["x-servellm-replica"],
-        route=response.headers["x-servellm-route"],
+        replica=response.headers["x-crowdserve-replica"],
+        route=response.headers["x-crowdserve-route"],
         match_share=matched / length if length else 0.0,
         prompt_tokens=usage["prompt_tokens"],
         cached_tokens=usage["prompt_tokens_details"]["cached_tokens"],
@@ -251,7 +251,7 @@ def free_ports(count: int) -> list[int]:
 
 
 def server_command(args: argparse.Namespace, port: int, reply_caching: bool) -> list[str]:
-    command = [sys.executable, "-m", "servellm.server", "--model", args.model]
+    command = [sys.executable, "-m", "crowdserve.server", "--model", args.model]
     command += ["--port", str(port), "--device", args.device]
     command += ["--gpu-memory-fraction", str(args.gpu_memory_fraction)]
     command += ["--max-num-seqs", str(args.max_num_seqs)]
@@ -265,7 +265,7 @@ def server_command(args: argparse.Namespace, port: int, reply_caching: bool) -> 
 
 def router_command(ports: list[int], port: int, policy: str) -> list[str]:
     urls = ",".join(f"http://127.0.0.1:{port}" for port in ports)
-    command = [sys.executable, "-m", "servellm.router", "--replicas", urls]
+    command = [sys.executable, "-m", "crowdserve.router", "--replicas", urls]
     return [*command, "--port", str(port), "--policy", policy]
 
 
@@ -326,7 +326,7 @@ def write_results(results: dict, directory: Path) -> Path:
 
 
 def main(argv: list[str] | None = None) -> None:
-    from servellm.tokenizer import Tokenizer
+    from crowdserve.tokenizer import Tokenizer
 
     defaults = Options()
     parser = argparse.ArgumentParser()

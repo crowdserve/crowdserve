@@ -38,12 +38,12 @@ from suite_load import (
 from suite_plan import Step
 
 VARIANTS = {
-    "servellm": ("servellm", ()),
-    "servellm-sharing": ("servellm", ("--shared-replies",)),
-    "servellm-no-graphs": ("servellm", ("--no-cuda-graphs",)),
-    "servellm-no-prefix-cache": ("servellm", ("--no-prefix-caching",)),
-    "servellm-reply-cache": ("servellm", ("--reply-caching",)),
-    "servellm-256": ("servellm", ("--max-num-seqs", "256")),
+    "crowdserve": ("crowdserve", ()),
+    "crowdserve-sharing": ("crowdserve", ("--shared-replies",)),
+    "crowdserve-no-graphs": ("crowdserve", ("--no-cuda-graphs",)),
+    "crowdserve-no-prefix-cache": ("crowdserve", ("--no-prefix-caching",)),
+    "crowdserve-reply-cache": ("crowdserve", ("--reply-caching",)),
+    "crowdserve-256": ("crowdserve", ("--max-num-seqs", "256")),
     "vllm": ("vllm", ()),
     "vllm-64": ("vllm", ("--max-num-seqs", "64")),
     "sglang": ("sglang", ()),
@@ -163,7 +163,7 @@ def fetch_stats(port: int) -> dict:
 
 def cache_tokens(engine: str, running: Running) -> int | None:
     """How many tokens fit in the KV cache, as the engine itself says."""
-    if engine == "servellm":
+    if engine == "crowdserve":
         stats = fetch_stats(running.port)
         kinds = ("free_blocks", "cached_blocks", "active_blocks")
         return sum(stats[kind] for kind in kinds) * BLOCK_TOKENS

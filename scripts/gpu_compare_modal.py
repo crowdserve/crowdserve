@@ -1,4 +1,4 @@
-"""Compare ServeLLM with other engines on Modal and download the results (M11c, D-065).
+"""Compare CrowdServe with other engines on Modal and download the results (M11c, D-065).
 
 `--quick` runs everything once, to find problems. Its numbers are only in the logs.
 
@@ -59,10 +59,10 @@ engines_image = (
     .dockerfile_commands(CUDA_TOOLKIT)
 )
 image = with_repo(engines_image).run_commands(
-    install("servellm", f"servellm[cuda] @ file://{REPO}")
+    install("crowdserve", f"crowdserve[cuda] @ file://{REPO}")
 )
 image = image.env({"PYTHONPATH": f"{REPO}/scripts", "NANO_VLLM_COMMIT": NANO_VLLM_COMMIT})
-app = modal.App("servellm-comparison", image=image)
+app = modal.App("crowdserve-comparison", image=image)
 
 
 @app.function(gpu="A10", cpu=8, memory=32768, timeout=3 * HOUR, volumes={RESULTS: results})

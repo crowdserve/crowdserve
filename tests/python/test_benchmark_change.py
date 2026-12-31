@@ -6,7 +6,7 @@ import pytest
 from test_benchmark_engine import load, small_options
 from test_benchmark_multi_turn import ChatTokenizer
 
-import servellm.tokenizer
+import crowdserve.tokenizer
 
 
 @pytest.fixture(scope="module")
@@ -55,14 +55,14 @@ def test_version_is_measured_in_its_own_process(script, tmp_path, monkeypatch):
 
 
 def test_wrong_version_is_refused(script, tmp_path):
-    script.check_version(Path(servellm.__file__).parents[1])
+    script.check_version(Path(crowdserve.__file__).parents[1])
     with pytest.raises(RuntimeError, match="editable install"):
         script.check_version(tmp_path)
 
 
 def test_command(script, tiny_checkpoint, tmp_path, monkeypatch):
     engine_script = load("benchmark_engine")
-    monkeypatch.setattr(servellm.tokenizer, "Tokenizer", ChatTokenizer)
+    monkeypatch.setattr(crowdserve.tokenizer, "Tokenizer", ChatTokenizer)
     small = small_options(engine_script, concurrency=(1, 32), requests_per_client=1)
     monkeypatch.setattr(script, "DEFAULTS", small)
     monkeypatch.setattr(script, "RESULTS_DIR", tmp_path / "results")
@@ -77,7 +77,7 @@ def test_command(script, tiny_checkpoint, tmp_path, monkeypatch):
     def run_here(folder, arguments):
         seen.append((folder.name, arguments[arguments.index("--seed") + 1]))
         output = tmp_path / "points.json"
-        installed = str(Path(servellm.__file__).parents[1])
+        installed = str(Path(crowdserve.__file__).parents[1])
         script.main([*arguments, "--version", installed, "--measure", str(output)])
         return json.loads(output.read_text())
 

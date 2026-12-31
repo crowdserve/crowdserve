@@ -2,7 +2,7 @@
 
 #include <stdexcept>
 
-namespace servellm {
+namespace crowdserve {
 Runtime::Runtime(
     std::size_t num_blocks,
     std::size_t block_size,

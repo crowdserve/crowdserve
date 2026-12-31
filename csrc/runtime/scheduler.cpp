@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <unordered_set>
 
-namespace servellm {
+namespace crowdserve {
 Scheduler::Scheduler(
     KVCacheManager& manager,
     PrefixCache& prefix_cache,

@@ -48,7 +48,7 @@ def demo(script, choose, stats=404, asks_for_key=True):
                 self.answer(503)
                 return
             reply = {"choices": [{"message": {"content": "reply"}}]}
-            headers = [("x-servellm-replica", str(engine)), ("x-servellm-route", route)]
+            headers = [("x-crowdserve-replica", str(engine)), ("x-crowdserve-route", route)]
             self.answer(200, json.dumps(reply).encode(), headers)
 
         def log_message(self, *_):

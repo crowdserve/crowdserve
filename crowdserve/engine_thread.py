@@ -6,8 +6,8 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from servellm.engine import LLMEngine, RequestOutput
-from servellm.sampling import SamplingParams
+from crowdserve.engine import LLMEngine, RequestOutput
+from crowdserve.sampling import SamplingParams
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ class EngineThread:
             if self._thread is not None:
                 raise RuntimeError("Engine thread was already started")
             self._stats = self._engine.stats()
-            self._thread = threading.Thread(target=self._run, name="servellm-engine", daemon=True)
+            self._thread = threading.Thread(target=self._run, name="crowdserve-engine", daemon=True)
             self._accepting = True
             self._thread.start()
 

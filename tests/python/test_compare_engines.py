@@ -131,7 +131,7 @@ def test_texts_have_the_exact_number_of_tokens(script, tokenizer):
     assert not any("\ufffd" in text for text in texts)
 
 
-def test_request_to_servellm(script, tiny_checkpoint):
+def test_request_to_crowdserve(script, tiny_checkpoint):
     prompt = script.text_maker(SpacedTokenizer(), random.Random(0), (1000, 3000))(20)
     with serve(tiny_checkpoint) as running:
         clients = [[prompt, prompt], [prompt]]
@@ -183,7 +183,7 @@ def test_http_part_gives_every_server_the_same_work(script, places, fake_servers
     errors = []
     results = {"http": script.http(places, new_text, small_options(script), errors)["http"]}
     assert errors == []
-    assert sorted(fake_servers) == [("servellm", False), ("sglang", False), ("vllm", False)]
+    assert sorted(fake_servers) == [("crowdserve", False), ("sglang", False), ("vllm", False)]
     for entry in results["http"]:
         points = [(point["name"], point["clients"]) for point in entry["points"]]
         assert points == [("sweep", 1), ("sweep", 3), ("shared", 2)]
@@ -267,7 +267,7 @@ def test_client_process_that_dies_is_an_error(client):
             client.run_crowd(processes, 1, [(0.0, "question")] * 4, 5)
 
 
-def test_crowd_shares_replies_of_servellm(script, client, pool, tiny_checkpoint):
+def test_crowd_shares_replies_of_crowdserve(script, client, pool, tiny_checkpoint):
     make = script.text_maker(SpacedTokenizer(), random.Random(0), (1000, 3000))
     questions = [make(20), make(20)]
     with serve(tiny_checkpoint) as running:
@@ -292,8 +292,8 @@ def test_crowd_part(script, client, places, fake_servers, monkeypatch):
     results = script.crowd(places, new_text, options, errors)
     assert errors == []
     assert sorted(flags) == [
-        ("servellm", ()),
-        ("servellm", ("--shared-replies",)),
+        ("crowdserve", ()),
+        ("crowdserve", ("--shared-replies",)),
         ("sglang", ()),
         ("vllm", ()),
     ]
@@ -321,8 +321,8 @@ def test_rule_for_the_crowd_claim(script, others, changes, verdict):
 
     entries = [
         entry("vllm", "default", (*others, 1.0)),
-        entry("servellm", "default", (9.0, 9.0, 9.0)),
-        entry("servellm", "sharing on", (1.0, 1.0, 9.0)),
+        entry("crowdserve", "default", (9.0, 9.0, 9.0)),
+        entry("crowdserve", "sharing on", (1.0, 1.0, 9.0)),
     ]
     alone = {"all_complete_seconds": {"median": 0.5}}
     text = "\n".join(script.crowd_section(entries, alone, script.asdict(script.Options())))
@@ -367,7 +367,7 @@ def test_failing_server_is_reported_and_the_others_run(script, places, fake_serv
     monkeypatch.setattr(script, "server_command", broken)
     errors = []
     results = script.http(places, new_text, small_options(script), errors)["http"]
-    assert sorted(entry["engine"] for entry in results) == ["servellm", "sglang"]
+    assert sorted(entry["engine"] for entry in results) == ["crowdserve", "sglang"]
     ((part, engine, message),) = [tuple(error.values()) for error in errors]
     assert (part, engine) == ("http", "vllm")
     assert "exit code 1" in message and "no such flag" in message
@@ -379,12 +379,12 @@ def test_engines_do_not_run_in_the_repository(script, places, monkeypatch):
     monkeypatch.setattr(script, "gpu_memory_used", lambda: 0)
     with (
         pytest.raises(RuntimeError, match=f"in {places.work.resolve()}\n"),
-        script.server("servellm", places, "text"),
+        script.server("crowdserve", places, "text"),
     ):
         pass
 
 
-@pytest.mark.parametrize("engine", ["servellm", "vllm", "sglang"])
+@pytest.mark.parametrize("engine", ["crowdserve", "vllm", "sglang"])
 def test_commands_share_the_settings(script, engine):
     python = Path("/engines") / engine / "bin" / "python"
     normal = script.server_command(engine, python, "/weights", 9000, False)
@@ -471,7 +471,7 @@ def test_size(script, places):
     vllm = next(entry for entry in results if entry["engine"] == "vllm")
     assert vllm["bytes"] - vllm["bytes_without_cuda_and_pytorch"] == 1500
     assert (vllm["packages"], vllm["source_lines"]) == (3, 2)
-    assert results[0]["engine"] == "servellm" and results[0]["source_lines"] > 1000
+    assert results[0]["engine"] == "crowdserve" and results[0]["source_lines"] > 1000
     assert script.versions(places)["vllm"] == {"torch": "1.0"}
 
 
@@ -495,7 +495,7 @@ def test_all_parts_and_report(script, client, places, fake_servers, monkeypatch,
         assert title in text
     assert text.count("--enforce-eager") == 2
     assert "Errors" not in text
-    assert "ServeLLM 0, vLLM 0, SGLang 0." in text
+    assert "CrowdServe 0, vLLM 0, SGLang 0." in text
     assert text.count(f"first {script.TEST_OUTPUT_TOKENS} tokens as greedy Hugging Face") == 3
 
     results["errors"] = [{"part": "http", "engine": "vllm", "error": "out of memory"}]

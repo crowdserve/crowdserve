@@ -16,12 +16,12 @@ from suite import is_step_finished, read_json, read_usage, spent_dollars
 from suite_plan import DOLLARS_PER_HOUR, Job, plan
 
 NAMES = {
-    "servellm": "ServeLLM",
-    "servellm-256": "ServeLLM, 256 requests at once",
-    "servellm-sharing": "ServeLLM with shared replies",
-    "servellm-no-graphs": "ServeLLM without CUDA Graphs",
-    "servellm-no-prefix-cache": "ServeLLM without prefix caching",
-    "servellm-reply-cache": "ServeLLM with reply caching",
+    "crowdserve": "CrowdServe",
+    "crowdserve-256": "CrowdServe, 256 requests at once",
+    "crowdserve-sharing": "CrowdServe with shared replies",
+    "crowdserve-no-graphs": "CrowdServe without CUDA Graphs",
+    "crowdserve-no-prefix-cache": "CrowdServe without prefix caching",
+    "crowdserve-reply-cache": "CrowdServe with reply caching",
     "vllm": "vLLM",
     "vllm-64": "vLLM, 64 requests at once",
     "sglang": "SGLang",
@@ -294,7 +294,7 @@ def paired_changes(results: Results, name: str, key: str, workload: dict) -> lis
     """The change against the default settings, for each repeat on the same machine."""
     changes = []
     for result in results.get(("switches", name), []):
-        for base in results.get(("switches", "servellm"), []):
+        for base in results.get(("switches", "crowdserve"), []):
             if base["repeat"] == result["repeat"]:
                 pair = [
                     get(point, key)
@@ -317,14 +317,14 @@ def switches_section(results: Results) -> list[str]:
     rows = []
     for workload in workloads(results, "switches"):
         for name in names_in(results, "switches"):
-            if name != "servellm":
+            if name != "crowdserve":
                 changes = [
                     cell(paired_changes(results, name, key, workload), 100, 1)
                     for key in metrics.values()
                 ]
                 rows.append([describe(workload), NAMES[name], *changes])
     return [
-        "## Switches: what each part of ServeLLM brings",
+        "## Switches: what each part of CrowdServe brings",
         "",
         "Change in percent against the default settings, in the same job.",
         "",
@@ -339,7 +339,7 @@ def equal_limits_section(results: Results) -> list[str]:
         "## Equal limits: the same number of requests at once",
         "",
         (
-            "By default ServeLLM computes at most 64 requests at once and vLLM 256 on this GPU. The "
+            "By default CrowdServe computes at most 64 requests at once and vLLM 256 on this GPU. The "
             "results with the default settings are in the load section."
         ),
         "",
@@ -458,7 +458,7 @@ def resources_section(results: Results) -> list[str]:
 
 
 def soak_section(results: Results) -> list[str]:
-    ((result, *_),) = [results["soak", "servellm"]]
+    ((result, *_),) = [results["soak", "crowdserve"]]
     if "stats_after" not in result:
         return ["## Soak", "", MISSING, ""]
     stats = result["stats_after"]
@@ -475,7 +475,7 @@ def soak_section(results: Results) -> list[str]:
         ["Memory of the server before (MiB)", cell([result["memory_mib_before"]])],
         ["Memory of the server after (MiB)", cell([result["memory_mib_after"]])],
     ]
-    return ["## Soak: a long run with clients that leave", "", *table(["", "ServeLLM"], rows)]
+    return ["## Soak: a long run with clients that leave", "", *table(["", "CrowdServe"], rows)]
 
 
 def scripts_section(results: Results) -> list[str]:
@@ -501,19 +501,19 @@ def verdicts(results: Results) -> list[str]:
     """The rules of D-075, which were fixed before the first run."""
     lines = []
     reference = (results.get(("quality", "hugging-face")) or [{}])[0].get("correct")
-    ours = (results.get(("quality", "servellm")) or [{}])[0].get("correct")
+    ours = (results.get(("quality", "crowdserve")) or [{}])[0].get("correct")
     if reference and ours and sum(filter(None, reference)) < QUALITY_LEAST_CORRECT * len(reference):
         lines.append("- **Quality:** no verdict, Hugging Face itself is right too rarely.")
     elif reference and ours:
         found = compare_answers(ours, reference)
         good = -QUALITY_MARGIN < found["low"] and found["high"] < QUALITY_MARGIN
         lines.append(
-            f"- **Quality:** ServeLLM is {'as good as' if good else 'NOT shown to be as good as'} "
+            f"- **Quality:** CrowdServe is {'as good as' if good else 'NOT shown to be as good as'} "
             f"Hugging Face: the 95% interval of the difference is {found['low'] * 100:+.1f} to "
             f"{found['high'] * 100:+.1f} points (the rule: within 3 points)."
         )
     workload = {"clients": 32, "prompt_tokens": 512, "shared_tokens": 0}
-    changes = paired_changes(results, "servellm-sharing", "seconds_per_token.p50", workload)
+    changes = paired_changes(results, "crowdserve-sharing", "seconds_per_token.p50", workload)
     if changes:
         cost = statistics.median(changes)
         good = cost <= SHARING_MARGIN
@@ -526,7 +526,7 @@ def verdicts(results: Results) -> list[str]:
     for questions, seconds in crowd_kinds(results):
         medians = {
             name: statistics.median(values)
-            for name in ("servellm-sharing", "vllm", "sglang")
+            for name in ("crowdserve-sharing", "vllm", "sglang")
             if (
                 values := crowd_values(
                     results, name, "seconds", questions=questions, spread_seconds=seconds
@@ -534,17 +534,17 @@ def verdicts(results: Results) -> list[str]:
             )
         }
         if seconds == 0 and len(medians) == 3:
-            first.append((questions, min(medians, key=medians.get) == "servellm-sharing"))
+            first.append((questions, min(medians, key=medians.get) == "crowdserve-sharing"))
     if first:
         won, lost = (
             ", ".join(str(questions) for questions, best in first if best is wanted) or "no number"
             for wanted in (True, False)
         )
         lines.append(
-            f"- **Crowd:** number of different questions with which ServeLLM with shared replies is "
+            f"- **Crowd:** number of different questions with which CrowdServe with shared replies is "
             f"done first: {won}; with which another engine is: {lost}. Both belong in every claim."
         )
-    soaked = (results.get(("soak", "servellm")) or [{}])[0]
+    soaked = (results.get(("soak", "crowdserve")) or [{}])[0]
     if "stats_after" in soaked:
         stats = soaked["stats_after"]
         left = stats["num_running"] + stats["num_waiting"] + stats["active_blocks"]

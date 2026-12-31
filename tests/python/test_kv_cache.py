@@ -3,9 +3,9 @@
 import torch
 from test_generation import PROMPT_IDS, IdTokenizer, hf_greedy
 
-from servellm.generation import generate
-from servellm.model.llama import LlamaModel, causal_mask
-from servellm.sampling import SamplingParams
+from crowdserve.generation import generate
+from crowdserve.model.llama import LlamaModel, causal_mask
+from crowdserve.sampling import SamplingParams
 
 TOLERANCE = 1e-4
 

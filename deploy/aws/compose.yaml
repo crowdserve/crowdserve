@@ -1,4 +1,4 @@
-name: servellm
+name: crowdserve
 
 services:
   router:

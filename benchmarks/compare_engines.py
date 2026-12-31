@@ -1,4 +1,4 @@
-"""ServeLLM against vLLM, SGLang, nano-vllm and Hugging Face on one GPU (D-053, D-065, D-073)."""
+"""CrowdServe against vLLM, SGLang, nano-vllm and Hugging Face on one GPU (D-053, D-065, D-073)."""
 
 from __future__ import annotations
 
@@ -39,28 +39,28 @@ from compare_client import (
 from compare_worker import MAX_MODEL_LEN, MEMORY_FRACTION
 
 PARTS = ("http", "in-process", "size", "startup-kept", "startup-deleted", "crowd")
-SERVERS = ("servellm", "vllm", "sglang")
-IN_PROCESS = ("servellm", "nano-vllm", "hugging-face")
+SERVERS = ("crowdserve", "vllm", "sglang")
+IN_PROCESS = ("crowdserve", "nano-vllm", "hugging-face")
 NAMES = {
-    "servellm": "ServeLLM",
+    "crowdserve": "CrowdServe",
     "vllm": "vLLM",
     "sglang": "SGLang",
     "nano-vllm": "nano-vllm",
     "hugging-face": "Hugging Face `generate()`",
 }
 FAST_START = {
-    "servellm": ["--no-cuda-graphs"],
+    "crowdserve": ["--no-cuda-graphs"],
     "vllm": ["--enforce-eager"],
     "sglang": ["--disable-decode-cuda-graph", "--disable-prefill-cuda-graph"],
 }
 CROWD = {
-    ("servellm", "default"): (),
-    ("servellm", "sharing on"): ("--shared-replies",),
+    ("crowdserve", "default"): (),
+    ("crowdserve", "sharing on"): ("--shared-replies",),
     ("vllm", "default"): (),
     ("sglang", "default"): (),
 }
 CROWD_ADVANTAGE = 0.10
-PACKAGES = {"servellm": "servellm", "vllm": "vllm", "sglang": "sglang", "nano-vllm": "nanovllm"}
+PACKAGES = {"crowdserve": "crowdserve", "vllm": "vllm", "sglang": "sglang", "nano-vllm": "nanovllm"}
 VERSIONS = ("torch", "triton", "transformers")
 CUDA_AND_PYTORCH = re.compile(r"(torch|nvidia|cuda|triton)", re.IGNORECASE)
 TEST_PROMPT = "The capital of France is Paris. The capital of Germany is"
@@ -97,7 +97,7 @@ class Places:
     work: Path
 
     def python(self, engine: str) -> Path:
-        environment = "servellm" if engine == "hugging-face" else engine
+        environment = "crowdserve" if engine == "hugging-face" else engine
         return self.engines / environment / "bin" / "python"
 
 
@@ -115,7 +115,7 @@ def text_maker(tokenizer, rng: random.Random, token_range: tuple[int, int]) -> C
     """Random texts that encode to exactly `count` tokens after the shared start `prefix`.
 
     They contain no broken characters. A model likes to repeat those, and a reply of only broken
-    characters is sent at the very end by ServeLLM and SGLang, and never by vLLM.
+    characters is sent at the very end by CrowdServe and SGLang, and never by vLLM.
     """
 
     def decode(token_ids: list[int]) -> str:
@@ -171,8 +171,8 @@ def measure(records: list[Record]) -> dict[str, float]:
 
 def server_command(engine: str, python: Path, model: str, port: int, fast: bool) -> list[str]:
     length, memory = str(MAX_MODEL_LEN), str(MEMORY_FRACTION)
-    if engine == "servellm":
-        command = [str(python), "-m", "servellm.server", "--model", model]
+    if engine == "crowdserve":
+        command = [str(python), "-m", "crowdserve.server", "--model", model]
         command += ["--max-model-len", length, "--gpu-memory-fraction", memory]
     elif engine == "vllm":
         command = [str(python.with_name("vllm")), "serve", model]
@@ -416,7 +416,7 @@ def crowd(places: Places, new_text: Callable, options: Options, errors: list[dic
 
 
 def crowd_changes(entries: list[dict], engine: str) -> list[float] | None:
-    """ServeLLM's time with sharing on against another engine's (D-066, D-076)."""
+    """CrowdServe's time with sharing on against another engine's (D-066, D-076)."""
 
     def seconds(name: str, settings: str) -> list[float]:
         return [
@@ -426,7 +426,7 @@ def crowd_changes(entries: list[dict], engine: str) -> list[float] | None:
             for point in entry["points"][:2]
         ]
 
-    pairs = list(zip(seconds("servellm", "sharing on"), seconds(engine, "default"), strict=False))
+    pairs = list(zip(seconds("crowdserve", "sharing on"), seconds(engine, "default"), strict=False))
     return [ours / other - 1 for ours, other in pairs] or None
 
 
@@ -575,7 +575,7 @@ def size(places: Places, errors: list[dict]) -> dict:
             if file.parts[0] not in ("..", "__pycache__")
         }
         lines = source_lines(site / PACKAGES[engine], (".py",))
-        if engine == "servellm":
+        if engine == "crowdserve":
             lines += source_lines(REPO / "csrc", (".cpp", ".h", ".hpp"))
         total = folder_size(site.parents[2])
         return {
@@ -612,7 +612,7 @@ def environment(places: Places) -> dict:
         return command_output("nvidia-smi", f"--query-gpu={field}", "--format=csv,noheader")
 
     return {
-        "commit": os.environ.get("SERVELLM_COMMIT")
+        "commit": os.environ.get("CROWDSERVE_COMMIT")
         or command_output("git", "rev-parse", "--short", "HEAD")
         or "unknown",
         "date": str(datetime.now(UTC).date()),
@@ -710,7 +710,7 @@ def crowd_section(entries: list[dict], alone: dict, options: dict) -> list[str]:
             changes = " and ".join(f"{change:+.0%}" for change in found)
             verdict = "yes" if max(found) <= -CROWD_ADVANTAGE else "no"
             lines.append(
-                f"- ServeLLM against {NAMES[engine]}, time until all replies are complete, with "
+                f"- CrowdServe against {NAMES[engine]}, time until all replies are complete, with "
                 f"{asked} different questions: {changes}. At least {CROWD_ADVANTAGE:.0%} less in "
                 f"both cases (D-066): {verdict}."
             )
@@ -729,7 +729,7 @@ def in_process_section(entries: list[dict], options: dict) -> list[str]:
         "",
         (
             f"All prompts are submitted together, {options['prompt_tokens']} prompt tokens and "
-            f"{options['output_tokens']} output tokens each. ServeLLM turns every token into text "
+            f"{options['output_tokens']} output tokens each. CrowdServe turns every token into text "
             "as it arrives; the other two return tokens, or text once at the end."
         ),
         "",
@@ -794,7 +794,7 @@ def size_section(entries: list[dict]) -> list[str]:
         "",
         (
             "Lines are non-blank lines of the Python files in the installed package, without tests "
-            "and third-party code; for ServeLLM also its C++ files. vLLM and SGLang have more code that is only "
+            "and third-party code; for CrowdServe also its C++ files. vLLM and SGLang have more code that is only "
             "installed in compiled form and is not counted."
         ),
         "",
@@ -882,7 +882,7 @@ def compare(
 
 
 def main(argv: list[str] | None = None) -> None:
-    from servellm.tokenizer import Tokenizer
+    from crowdserve.tokenizer import Tokenizer
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True)

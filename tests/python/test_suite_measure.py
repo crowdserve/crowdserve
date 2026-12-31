@@ -233,7 +233,7 @@ def test_points_part(script, plans, context):
     context.save = lambda result: saved.append(len(result["points"]))
     context.save_raw = rows.append
     results = [
-        script.run_step(context, plans.Step("load", name, 1, 1)) for name in ("vllm", "servellm")
+        script.run_step(context, plans.Step("load", name, 1, 1)) for name in ("vllm", "crowdserve")
     ]
     for result in results:
         first, second = result["points"]
@@ -278,7 +278,7 @@ def test_traffic_part_stops_when_the_server_is_overloaded(script, plans, context
 
 
 def test_crowd_part(script, plans, context):
-    result = script.run_step(context, plans.Step("crowd", "servellm-sharing", 1, 1))
+    result = script.run_step(context, plans.Step("crowd", "crowdserve-sharing", 1, 1))
     assert result["flags"] == ["--shared-replies"]
     kinds = [(point["questions"], point["spread_seconds"]) for point in result["points"]]
     assert kinds == [(1, 0.0), (6, 0.0), (1, 1.0)]
@@ -330,7 +330,7 @@ def test_soak_part_with_the_real_server(script, plans, context, tiny_checkpoint,
     monkeypatch.setattr(script, "server", server)
     rows = []
     context.save_raw = rows.append
-    result = script.run_step(context, plans.Step("soak", "servellm", 1, 1))
+    result = script.run_step(context, plans.Step("soak", "crowdserve", 1, 1))
     stats = result["stats_after"]
     assert result["requests"] == len(rows[0]) > 5
     assert result["failed_requests"] == 0

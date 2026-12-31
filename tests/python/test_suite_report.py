@@ -104,7 +104,7 @@ def test_report_of_a_run_that_stopped_early(script, plans, tmp_path):
     for repeat, value in ((1, 1.0), (2, 2.0), (3, 4.0)):
         points = [workload() | measured(value)]
         write(tmp_path, "load", "vllm", repeat, points=points, start_seconds=40.0)
-    write(tmp_path, "load", "servellm", partial=True, points=[workload() | measured(3.0)])
+    write(tmp_path, "load", "crowdserve", partial=True, points=[workload() | measured(3.0)])
     write(tmp_path, "load", "sglang", partial=True, points=[workload() | measured(9.0)])
     write(tmp_path, "load", "sglang", points=[workload() | measured(5.0, failed_requests=2)])
     (tmp_path / "load-1-hugging-face.json").write_text('{"part": "load"')
@@ -112,10 +112,10 @@ def test_report_of_a_run_that_stopped_early(script, plans, tmp_path):
 
     row = "| 64 clients, 512 tokens | vLLM | 2,000 (1,000 to 4,000) | 2.00 (1.00 to 4.00) | 200 "
     assert lines_with(text, row)
-    assert lines_with(text, "| 64 clients, 512 tokens | ServeLLM | 3,000 |")
+    assert lines_with(text, "| 64 clients, 512 tokens | CrowdServe | 3,000 |")
     assert lines_with(text, "| 64 clients, 512 tokens | SGLang | 5,000 |")
     assert "- Finished: 4 of 12 steps" in text
-    assert lines_with(text, "NOT finished: `load-1-servellm`, partial result used")
+    assert lines_with(text, "NOT finished: `load-1-crowdserve`, partial result used")
     assert lines_with(text, "NOT finished: `load-1-hugging-face`")
     assert "- Failed requests: 2 (load, sglang)" in text
     assert "Some GPU" in text and "Could not be written" not in text
@@ -153,9 +153,9 @@ def test_traffic_and_script_sections(script, plans, tmp_path):
 def test_rule_for_shared_replies(script, tmp_path, change, good):
     for repeat in (1, 2, 3):
         base = workload(32) | measured(repeat)
-        write(tmp_path, "switches", "servellm", repeat, points=[base])
+        write(tmp_path, "switches", "crowdserve", repeat, points=[base])
         other = workload(32) | measured(repeat * change)
-        write(tmp_path, "switches", "servellm-sharing", repeat, points=[other])
+        write(tmp_path, "switches", "crowdserve-sharing", repeat, points=[other])
     (line,) = script.verdicts(script.read_results(tmp_path))
     assert ("may NOT" not in line) == good
     assert f"{(change - 1) * 100:+.1f}%" in line
@@ -171,18 +171,18 @@ def test_rule_for_shared_replies(script, tmp_path, change, good):
     ],
 )
 def test_rule_for_quality(script, tmp_path, ours, theirs, words):
-    write(tmp_path, "quality", "servellm", correct=ours, texts=["a"] * len(ours))
+    write(tmp_path, "quality", "crowdserve", correct=ours, texts=["a"] * len(ours))
     write(tmp_path, "quality", "hugging-face", correct=theirs, texts=["a"] * len(theirs))
     results = script.read_results(tmp_path)
     (line,) = script.verdicts(results)
     assert words in line
-    assert "100%" in lines_with("\n".join(script.quality_section(results)), "ServeLLM")[0]
+    assert "100%" in lines_with("\n".join(script.quality_section(results)), "CrowdServe")[0]
 
 
 def test_rule_for_the_crowd(script, tmp_path):
     seconds = {
-        "servellm": (5.0, 8.0),
-        "servellm-sharing": (1.0, 7.0),
+        "crowdserve": (5.0, 8.0),
+        "crowdserve-sharing": (1.0, 7.0),
         "vllm": (1.5, 4.0),
         "sglang": (3.0, 5.0),
     }
@@ -205,7 +205,7 @@ def test_rule_for_the_soak(script, tmp_path, blocks, failed, word):
     stats = {"num_running": 0, "num_waiting": 0, "active_blocks": blocks}
     values = measured(failed_requests=failed) | {"stats_after": stats, "leaving_clients": 3}
     values |= {"memory_mib_before": 700.0, "memory_mib_after": 710.0}
-    write(tmp_path, "soak", "servellm", **values, first_third=measured(), last_third=measured())
+    write(tmp_path, "soak", "crowdserve", **values, first_third=measured(), last_third=measured())
     results = script.read_results(tmp_path)
     assert word in script.verdicts(results)[0]
     assert f"| Blocks still in use afterwards | {blocks} |" in script.soak_section(results)

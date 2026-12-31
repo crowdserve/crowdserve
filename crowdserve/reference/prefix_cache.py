@@ -49,7 +49,7 @@ class PrefixCache:
         dtype: str,
         block_size: int,
     ) -> int:
-        value = f"servellm-kv-v1|{model_id}|{revision}|{dtype}|{block_size}"
+        value = f"crowdserve-kv-v1|{model_id}|{revision}|{dtype}|{block_size}"
         return _fnv1a64(value.encode("utf-8"))
 
     def block_hashes(self, token_ids: list[int]) -> list[int]:

@@ -8,7 +8,7 @@
 #include <limits>
 #include <vector>
 
-namespace servellm {
+namespace crowdserve {
 class BlockPoolTestAccessor {
 public:
     static void set_generation(
@@ -30,7 +30,7 @@ public:
 
 }
 
-using namespace servellm;
+using namespace crowdserve;
 
 TEST(BlockAllocatorTest, InitialState) {
     BlockPool pool(5);

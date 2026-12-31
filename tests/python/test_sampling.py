@@ -1,8 +1,8 @@
 import pytest
 import torch
 
-import servellm.engine as engine_module
-from servellm.sampling import SamplingParams, sample, sample_batch
+import crowdserve.engine as engine_module
+from crowdserve.sampling import SamplingParams, sample, sample_batch
 
 LOGITS = torch.tensor([1.0, 5.0, 2.0, 3.0])
 

@@ -30,7 +30,7 @@ from suite_plan import CONTAINER_START_MINUTES, Job, Step, dollars, plan
 
 REPO = Path(__file__).resolve().parents[1]
 RESULTS_DIR = REPO / "benchmarks" / "results"
-MARKER = "SERVELLM_SUITE_STEP"
+MARKER = "CROWDSERVE_SUITE_STEP"
 ATTEMPTS = 2
 MACHINES = 3
 SAVE_SECONDS = 60
@@ -258,7 +258,7 @@ def run_command(step: Step, where: Where, quick: bool) -> dict:
         python=sys.executable, model=where.model, engines=where.engines, **values
     )
     began = time.time()
-    environment = os.environ | {"SERVELLM_WEIGHTS": where.model}
+    environment = os.environ | {"CROWDSERVE_WEIGHTS": where.model}
     process = subprocess.Popen(
         ["bash", "-c", command],
         cwd=REPO,
@@ -311,7 +311,7 @@ def measure_step(step: Step, where: Where, quick: bool, output: Path) -> None:
 
     from suite_measure import QUICK, Context, Settings, run_step
 
-    from servellm.tokenizer import Tokenizer
+    from crowdserve.tokenizer import Tokenizer
 
     def save_raw(rows: object) -> None:
         with gzip.open(output.with_name("raw.json.gz"), "wt", encoding="utf-8") as file:
@@ -340,7 +340,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--engines", type=Path, required=True)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--folder", type=Path, required=True)
-    parser.add_argument("--work", type=Path, default=Path("/tmp/servellm-suite"))
+    parser.add_argument("--work", type=Path, default=Path("/tmp/crowdserve-suite"))
     parser.add_argument("--quick", action="store_true")
     args = parser.parse_args(argv)
 

@@ -4,7 +4,7 @@
 #include <iterator>
 #include <stdexcept>
 
-namespace servellm {
+namespace crowdserve {
 void CacheEvictor::add(BlockId id) {
     if (positions_.find(id) != positions_.end()) {
         throw std::runtime_error(

@@ -5,12 +5,12 @@ import torch
 from test_generation import IdTokenizer
 from test_sampling import replace_sampling
 
-import servellm.generation as generation_module
-from servellm.config import EngineConfig
-from servellm.engine import LLMEngine, generate
-from servellm.generation import generate as m2_generate
-from servellm.sampling import SamplingParams
-from servellm.sampling import sample as greedy_sample
+import crowdserve.generation as generation_module
+from crowdserve.config import EngineConfig
+from crowdserve.engine import LLMEngine, generate
+from crowdserve.generation import generate as m2_generate
+from crowdserve.sampling import SamplingParams
+from crowdserve.sampling import sample as greedy_sample
 
 PREFIX = list(range(1000, 1040))
 SUFFIX_LENGTHS = [3, 9, 17, 1, 25]
@@ -374,7 +374,7 @@ def test_add_request_rejects_invalid_sampling(tiny_checkpoint, params):
 @pytest.mark.hf_weights
 def test_real_model_caching_on_equals_off_equals_m2(weights_dir):
     """SPEC section 12: three chat prompts sharing the system prompt, fp32 CPU, 32 tokens."""
-    from servellm.tokenizer import Tokenizer
+    from crowdserve.tokenizer import Tokenizer
 
     tokenizer = Tokenizer(str(weights_dir))
     system = {
@@ -425,7 +425,7 @@ def test_real_model_caching_on_equals_off_equals_m2(weights_dir):
 
 @pytest.mark.hf_weights
 def test_real_model_concurrent_requests_with_preemption_match_m2(weights_dir):
-    from servellm.tokenizer import Tokenizer
+    from crowdserve.tokenizer import Tokenizer
 
     engine = LLMEngine(
         EngineConfig(model_path=str(weights_dir), device="cpu", num_blocks=12, max_num_seqs=8),
@@ -450,7 +450,7 @@ def test_real_model_concurrent_requests_with_preemption_match_m2(weights_dir):
 
 @pytest.mark.hf_weights
 def test_real_model_two_turn_chat_with_reply_caching(weights_dir):
-    from servellm.tokenizer import Tokenizer
+    from crowdserve.tokenizer import Tokenizer
 
     tokenizer = Tokenizer(str(weights_dir))
     params = SamplingParams(temperature=0, max_tokens=64)
