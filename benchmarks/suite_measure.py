@@ -23,6 +23,7 @@ from compare_engines import (
     text_maker,
     wait_for_free_gpu,
 )
+from merging_proxy import merging_proxy
 from suite_load import (
     Client,
     GpuMonitor,
@@ -56,6 +57,7 @@ CACHE_SIZE = {
 BLOCK_TOKENS = 16
 QUESTION = "{question}\nPlease reason step by step, and put your final answer within \\boxed{{}}."
 SPREAD_SECONDS = 1.0
+OWN_LIMITS = (64, 191)
 LAST_REPLY_SECONDS = 600
 
 
@@ -67,6 +69,15 @@ class Point:
     requests_per_client: int
     prompt_tokens: int = 512
     shared_tokens: int = 0
+
+
+@dataclass(frozen=True)
+class Crowd:
+    """All clients ask one of `questions`. With `own_limits` each has its own reply length."""
+
+    questions: int
+    spread_seconds: float = 0.0
+    own_limits: bool = False
 
 
 @dataclass(frozen=True)
@@ -98,6 +109,14 @@ class Settings:
     questions: tuple[int, ...] = (1, 20, 64, 128, 256)
     crowd_warmups: int = 1
     crowd_runs: int = 4
+    merging: tuple[Crowd, ...] = (
+        Crowd(1),
+        Crowd(20),
+        Crowd(256),
+        Crowd(1, SPREAD_SECONDS),
+        Crowd(1, own_limits=True),
+        Crowd(20, own_limits=True),
+    )
     exam_questions: int = 1319
     exam_tokens: int = 512
     exam_clients: int = 64
@@ -118,6 +137,7 @@ QUICK = Settings(
     questions=(1, 256),
     crowd_warmups=0,
     crowd_runs=1,
+    merging=(Crowd(1), Crowd(20, own_limits=True)),
     exam_questions=64,
     soak_seconds=45,
 )
@@ -313,6 +333,58 @@ def crowd(context: Context, step: Step) -> dict:
     return with_server(context, step, work)
 
 
+def merging(context: Context, step: Step) -> dict:
+    """Shared replies in the engine against a proxy that merges equal requests in front of it.
+
+    Every engine answers the same crowds directly and through the proxy, with new questions each
+    time. The proxy adds nothing to an engine that shares replies itself, so it is left out there.
+    """
+    settings = context.settings
+    ways = ("direct",) if step.name == "crowdserve-sharing" else ("direct", "proxy")
+
+    def run(pool, port: int, crowd: Crowd, way: str, repeat: int) -> tuple[dict, list]:
+        count, limits = settings.crowd_clients, [settings.output_tokens] * settings.crowd_clients
+        if crowd.own_limits:
+            rng = random.Random(f"limits {step.repeat} {crowd} {repeat}")
+            limits = [rng.randint(*OWN_LIMITS) for _ in range(count)]
+        _, new_text = context.texts(step, f"{crowd} {way} {repeat}")
+        texts = [new_text(512) for _ in range(crowd.questions)]
+        clients = [
+            Client(
+                crowd.spread_seconds * i / count,
+                (Request(texts[i % crowd.questions], limits[i]),),
+            )
+            for i in range(count)
+        ]
+        replies = run_load(pool, port, clients)
+        return measure(replies), raw(replies)
+
+    def work(pool, running: Running, result: dict) -> None:
+        rows = {}
+        with stand_in_server(512) as port, merging_proxy(port) as merged:
+            for way, port_used in (("direct", port), ("proxy", merged)):
+                alone, _ = run(pool, port_used, Crowd(1), way, 0)
+                result[f"clients_alone_{way}_seconds"] = alone["seconds"]
+        with merging_proxy(running.port) as merged:
+            ports = {"direct": running.port, "proxy": merged}
+            for crowd in settings.merging:
+                runs = {way: [] for way in ways}
+                for repeat in range(settings.crowd_warmups + settings.crowd_runs):
+                    for way in ways[:: -1 if repeat % 2 else 1]:
+                        runs[way].append(run(pool, ports[way], crowd, way, repeat))
+                for way, found in runs.items():
+                    counted = found[settings.crowd_warmups :]
+                    point = vars(crowd) | {"way": way, "runs": [each for each, _ in counted]}
+                    result["points"].append(point)
+                    rows[f"{crowd} {way}"] = [replies for _, replies in counted]
+                    for each, _ in counted:
+                        show(step, f"{crowd}, {way}, {each['seconds']:.2f} s", each)
+                context.save(result)
+        context.save_raw(rows)
+
+    return with_server(context, step, work)
+
+
 def number_in(text: str) -> float | None:
     """The final answer: the last number in the last box, or without a box the last number."""
     boxes = re.findall(r"\\boxed\{([^{}]*)\}", text)
@@ -501,5 +573,11 @@ def run_step(context: Context, step: Step) -> dict:
     }
     if step.part in chosen:
         return points(context, step, chosen[step.part])
-    parts = {"traffic": traffic, "crowd": crowd, "quality": quality, "soak": soak}
+    parts = {
+        "traffic": traffic,
+        "crowd": crowd,
+        "merging": merging,
+        "quality": quality,
+        "soak": soak,
+    }
     return parts[step.part](context, step)

@@ -49,6 +49,11 @@ PARTS = {
         ENGINES | {"crowdserve-sharing": 1},
         repeats=3,
     ),
+    "merging": Part(
+        {"crowdserve": 6.5, "crowdserve-sharing": 2.5, "vllm": 6.5, "sglang": 6.5},
+        {"crowdserve": 1, "crowdserve-sharing": 1, "vllm": 4},
+        repeats=3,
+    ),
     "traffic": Part({"crowdserve": 13, "vllm": 15, "sglang": 14}, ENGINES, repeats=3),
     "switches": Part(
         dict.fromkeys(

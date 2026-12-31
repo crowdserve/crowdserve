@@ -31,6 +31,7 @@ NAMES = {
 QUALITY_MARGIN = 0.03
 QUALITY_LEAST_CORRECT = 0.2
 SHARING_MARGIN = 0.02
+MERGING_MARGIN = 0.10
 ATTAINMENTS = (0.90, 0.99)
 MISSING = "not measured"
 
@@ -290,6 +291,117 @@ def crowd_section(results: Results) -> list[str]:
     return lines
 
 
+def merging_kinds(results: Results) -> list[dict]:
+    """The crowds of the merging part, in the order in which they ran."""
+    keys = ("questions", "spread_seconds", "own_limits")
+    found = []
+    for (part, _), repeats in results.items():
+        for result in repeats if part == "merging" else []:
+            for point in result["points"]:
+                kind = {key: point[key] for key in keys}
+                if kind not in found:
+                    found.append(kind)
+    return found
+
+
+def merging_values(results: Results, name: str, way: str, key: str, kind: dict) -> list[float]:
+    """The median over the runs of each repeat."""
+    return [
+        statistics.median([get(run, key) or math.inf for run in point["runs"]])
+        for point in matching(results, "merging", name, way=way, **kind)
+    ]
+
+
+def describe_crowd(kind: dict) -> str:
+    text = f"{kind['questions']}" + (", own limits" if kind["own_limits"] else "")
+    return text + (f", within {kind['spread_seconds']:g} s" if kind["spread_seconds"] else "")
+
+
+def merging_section(results: Results) -> list[str]:
+    ways = [
+        (name, way)
+        for name in names_in(results, "merging")
+        for way in ("direct", "proxy")
+        if any(matching(results, "merging", name, way=way))
+    ]
+    lines = [
+        "## Merging: shared replies against a proxy in front of the engine",
+        "",
+        (
+            "256 clients with prompts of 512 tokens. Replies have 128 tokens, or with own limits a "
+            "different number for each client, from 64 to 191. The proxy sends equal requests to the "
+            "engine once and copies the reply to everybody who asked."
+        ),
+        "",
+    ]
+    for title, key, scale, digits in (
+        ("Seconds until all replies are complete", "seconds", 1, 2),
+        ("First token p50 (ms)", "first_token_seconds.p50", 1000, 0),
+        ("First token p99 (ms)", "first_token_seconds.p99", 1000, 0),
+    ):
+        rows = [
+            [
+                describe_crowd(kind),
+                *(
+                    cell(merging_values(results, name, way, key, kind), scale, digits)
+                    for name, way in ways
+                ),
+            ]
+            for kind in merging_kinds(results)
+        ]
+        names = [
+            NAMES[name] + (" behind the proxy" if way == "proxy" else "") for name, way in ways
+        ]
+        lines += [f"{title}:", "", *table(["Different questions", *names], rows)]
+    alone = {
+        way: [
+            result[f"clients_alone_{way}_seconds"]
+            for (part, _), repeats in results.items()
+            for result in (repeats if part == "merging" else [])
+            if f"clients_alone_{way}_seconds" in result
+        ]
+        for way in ("direct", "proxy")
+    }
+    return [
+        *lines,
+        (
+            "With a stand-in server that computes nothing, the clients need "
+            f"{cell(alone['direct'], 1, 2)} s, and {cell(alone['proxy'], 1, 2)} s through the proxy."
+        ),
+        "",
+    ]
+
+
+def compare_seconds(ours: list[float], others: list[float]) -> str:
+    """Faster or slower only if the medians differ enough and no repeat contradicts them."""
+    for word, one, other in (("faster", ours, others), ("slower", others, ours)):
+        enough = statistics.median(one) <= (1 - MERGING_MARGIN) * statistics.median(other)
+        if enough and max(one) < min(other):
+            return word
+    return "level"
+
+
+def merging_verdicts(results: Results) -> list[str]:
+    lines = []
+    for name in ("crowdserve", "vllm", "sglang"):
+        found: dict[str, list[str]] = {"faster": [], "level": [], "slower": []}
+        for kind in merging_kinds(results):
+            ours = merging_values(results, "crowdserve-sharing", "direct", "seconds", kind)
+            others = merging_values(results, name, "proxy", "seconds", kind)
+            if ours and others:
+                found[compare_seconds(ours, others)].append(describe_crowd(kind))
+        if any(found.values()):
+            words = "; ".join(
+                f"{word}: {' / '.join(kinds)}" for word, kinds in found.items() if kinds
+            )
+            lines.append(
+                f"- **Merging:** CrowdServe with shared replies against {NAMES[name]} behind the "
+                f"proxy, by number of different questions. {words}. (The rule: at least "
+                f"{MERGING_MARGIN:.0%} between the medians, and no overlap of the repeats.)"
+            )
+    return lines
+
+
 def paired_changes(results: Results, name: str, key: str, workload: dict) -> list[float]:
     """The change against the default settings, for each repeat on the same machine."""
     changes = []
@@ -544,6 +656,7 @@ def verdicts(results: Results) -> list[str]:
             f"- **Crowd:** number of different questions with which CrowdServe with shared replies is "
             f"done first: {won}; with which another engine is: {lost}. Both belong in every claim."
         )
+    lines += merging_verdicts(results)
     soaked = (results.get(("soak", "crowdserve")) or [{}])[0]
     if "stats_after" in soaked:
         stats = soaked["stats_after"]
@@ -581,6 +694,7 @@ SECTIONS: dict[str, Callable[[Results], list[str]]] = {
     "load": load_section,
     "traffic": traffic_section,
     "crowd": crowd_section,
+    "merging": merging_section,
     "equal-limits": equal_limits_section,
     "switches": switches_section,
     "soak": soak_section,

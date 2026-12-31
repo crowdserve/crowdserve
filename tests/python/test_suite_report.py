@@ -198,6 +198,32 @@ def test_rule_for_the_crowd(script, tmp_path):
     assert "| 256 | 8.00 | 7.00 | 4.00 | 5.00 |" in "\n".join(script.crowd_section(results))
 
 
+def test_rule_for_merging(script, tmp_path):
+    seconds = {
+        ("crowdserve-sharing", "direct"): [(1.0, 2.0, 2.0), (1.1, 2.1, 2.0), (1.0, 2.0, 2.0)],
+        ("crowdserve", "proxy"): [(1.05, 3.0, 1.0), (1.0, 3.1, 1.1), (1.0, 2.05, 1.0)],
+        ("vllm", "proxy"): [(2.0, 3.0, 1.0)] * 3,
+    }
+    kinds = [(1, 0.0, False), (20, 1.0, False), (1, 0.0, True)]
+    for (name, way), repeats in seconds.items():
+        for repeat, values in enumerate(repeats, 1):
+            points = [
+                dict(zip(("questions", "spread_seconds", "own_limits"), kind, strict=True))
+                | {"way": way, "runs": [measured(value)]}
+                for kind, value in zip(kinds, values, strict=True)
+            ]
+            write(tmp_path, "merging", name, repeat, points=points)
+    results = script.read_results(tmp_path)
+    same_engine, vllm = script.verdicts(results)
+    assert "level: 1 / 20, within 1 s; slower: 1, own limits." in same_engine
+    assert "faster: 1 / 20, within 1 s; slower: 1, own limits." in vllm
+    text = "\n".join(script.merging_section(results))
+    assert (
+        "| 1, own limits | 1.00 (1.00 to 1.10) | 2.00 (2.00 to 2.00) | 1.00 (1.00 to 1.00) |"
+        in text
+    )
+
+
 @pytest.mark.parametrize(
     ("blocks", "failed", "word"), [(0, 0, "passed"), (3, 0, "FAILED"), (0, 1, "FAILED")]
 )
