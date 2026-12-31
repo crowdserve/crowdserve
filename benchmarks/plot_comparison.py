@@ -1,17 +1,35 @@
-"""Draws the README charts from the result files of `compare_engines.py` (M11c, D-053)."""
+"""Draws the README charts from the result files of the full suite (M11c, D-053, D-076)."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import statistics
 from pathlib import Path
 
-NAMES = {"servellm": "ServeLLM", "vllm": "vLLM", "sglang": "SGLang"}
-COLORS = {"servellm": "#257de0", "vllm": "#f47230", "sglang": "#00b894"}
-INK, SECONDARY_INK = "#191919", "#666666"
+NAMES = {
+    "servellm": "ServeLLM",
+    "vllm": "vLLM",
+    "sglang": "SGLang",
+    "hugging-face": "Hugging Face",
+}
+ENGINES = ("servellm", "vllm", "sglang")
+COLORS = {
+    "servellm": "#257de0",
+    "vllm": "#f47230",
+    "sglang": "#00b894",
+    "hugging-face": "#8a8a8a",
+}
+INK, SECONDARY_INK, GRID = "#191919", "#666666", "#e6e6e6"
 STARTS = {
     "startup_deleted": "First start, nothing compiled yet",
     "startup_kept": "Later starts, compiled files kept",
+}
+CROWD_LINES = {
+    "default": ("ServeLLM, default", "servellm", (0, (5, 3))),
+    "sglang": ("SGLang", "sglang", "solid"),
+    "vllm": ("vLLM", "vllm", "solid"),
+    "sharing": ("ServeLLM, shared replies", "servellm", "solid"),
 }
 STYLE = {
     "font.family": "DejaVu Sans",
@@ -25,34 +43,76 @@ STYLE = {
 
 
 def load(files: list[Path]) -> dict:
-    """Every part once; two files with the same part or a failed engine are an error."""
+    """Every part once; two files with the same part or a failed run are an error."""
     results: dict = {}
     for file in files:
         content = json.loads(file.read_text(encoding="utf-8"))
+        if isinstance(content, list):
+            content = {"errors": [], "suite": content}
         if content["errors"]:
             raise ValueError(f"{file} has results of a run with errors")
-        for part in ("http", *STARTS):
+        for part in ("suite", *STARTS):
             if part in content:
                 if part in results:
                     raise ValueError(f"{part} is in more than one file")
                 results[part] = content[part]
-    missing = {"http", *STARTS} - set(results)
+    missing = {"suite", *STARTS} - set(results)
     if missing:
         raise ValueError(f"no results for {', '.join(sorted(missing))}")
+    if any(result["quick"] or not result["complete"] for result in results["suite"]):
+        raise ValueError("the suite was a quick run, or has unfinished steps")
     return results
 
 
-def speeds(results: dict) -> dict[str, dict[int, float]]:
-    """Output tokens per second of the sweep, by engine and number of clients."""
-    found = {
-        entry["engine"]: {
-            point["clients"]: point["summary"]["output_tokens_per_second"]["median"]
-            for point in entry["points"]
-            if point["name"] == "sweep"
-        }
-        for entry in results["http"]
+def points(suite: list[dict], part: str, name: str) -> list[dict]:
+    return [
+        point
+        for result in suite
+        if (result["part"], result["name"]) == (part, name)
+        for point in result["points"]
+    ]
+
+
+def medians(pairs: list[tuple[int, float]]) -> dict[int, float]:
+    """The median over the repeats, by number of clients or questions."""
+    return {
+        key: statistics.median(value for other, value in pairs if other == key)
+        for key in sorted({key for key, _ in pairs})
     }
-    return {engine: found[engine] for engine in NAMES}
+
+
+def speeds(suite: list[dict]) -> dict[str, dict[int, float]]:
+    """Output tokens per second with different prompts of 512 tokens, by engine and clients."""
+    return {
+        engine: medians(
+            [
+                (point["clients"], point["output_tokens_per_second"])
+                for point in points(suite, "load", engine)
+                if (point["prompt_tokens"], point["shared_tokens"]) == (512, 0)
+            ]
+        )
+        for engine in NAMES
+    }
+
+
+def crowd_seconds(suite: list[dict]) -> dict[str, dict[int, float]]:
+    """Seconds until the whole crowd has its replies, by line and number of questions.
+
+    Until D-076 sharing was on by default, and the run without it had a name of its own.
+    """
+    before = any(result["name"] == "servellm-no-sharing" for result in suite)
+    own = ("servellm-no-sharing", "servellm") if before else ("servellm", "servellm-sharing")
+    names = {"default": own[0], "sglang": "sglang", "vllm": "vllm", "sharing": own[1]}
+    return {
+        line: medians(
+            [
+                (point["questions"], statistics.median(run["seconds"] for run in point["runs"]))
+                for point in points(suite, "crowd", name)
+                if point["spread_seconds"] == 0
+            ]
+        )
+        for line, name in names.items()
+    }
 
 
 def start_seconds(results: dict, part: str) -> dict[str, float]:
@@ -62,7 +122,7 @@ def start_seconds(results: dict, part: str) -> dict[str, float]:
         for entry in results[part]
         if entry["settings"] == "default"
     }
-    return {engine: found[engine] for engine in NAMES}
+    return {engine: found[engine] for engine in ENGINES}
 
 
 def clean(axes) -> None:
@@ -75,33 +135,75 @@ def title(figure, text: str, details: str) -> None:
     figure.text(0.015, 0.895, details, fontsize=9.5, color=SECONDARY_INK, va="top")
 
 
-def draw_speed(plt, values: dict[str, dict[int, float]]):
+def draw_lines(plt, lines: list[tuple], names_at: int, digits: int):
+    """Lines over evenly spaced numbers. Each has its name and value at its first or last point."""
     figure, axes = plt.subplots(figsize=(8, 4.2))
-    figure.subplots_adjust(left=0.015, right=0.985, top=0.74, bottom=0.13)
-    clients = list(values["servellm"])
-    width = 0.2
-    for number, (engine, by_clients) in enumerate(values.items()):
-        places = [group + (number - 1) * (width + 0.025) for group in range(len(clients))]
-        bars = axes.bar(
-            places, by_clients.values(), width, color=COLORS[engine], label=NAMES[engine]
+    figure.subplots_adjust(top=0.8, bottom=0.14)
+    counts = max((values for *_, values in lines), key=len)
+    places = {count: place for place, count in enumerate(counts)}
+    for name, color, style, values in lines:
+        at = [places[count] for count in values]
+        heights = list(values.values())
+        axes.plot(
+            at,
+            heights,
+            color=color,
+            linewidth=2,
+            linestyle=style,
+            marker="o",
+            markersize=8,
+            markeredgecolor="white",
+            markeredgewidth=1.5,
+            solid_capstyle="round",
+            clip_on=False,
         )
-        axes.bar_label(bars, fmt="{:,.0f}", padding=3, fontsize=8.5, color=INK)
-    axes.set_xticks(range(len(clients)), [str(count) for count in clients])
-    axes.set_xlabel("Clients at the same time")
-    axes.yaxis.set_visible(False)
-    axes.legend(
-        loc="lower left",
-        bbox_to_anchor=(-0.008, 1.03),
-        ncols=len(values),
-        frameon=False,
-        handlelength=1,
-        handleheight=1,
-    )
+        axes.annotate(
+            f"{name}  {heights[names_at]:,.{digits}f}",
+            (at[names_at], heights[names_at]),
+            xytext=(-10 if names_at == 0 else 10, 0),
+            textcoords="offset points",
+            ha="right" if names_at == 0 else "left",
+            va="center",
+            fontsize=9.5,
+        )
+    axes.set_xticks(range(len(places)), [str(count) for count in places])
+    axes.set_xlim(-0.05, len(places) - 0.95)
+    axes.set_ylim(bottom=0)
+    axes.yaxis.set_major_formatter("{x:,.0f}")
+    axes.grid(axis="y", color=GRID, linewidth=1)
+    axes.set_axisbelow(True)
+    axes.tick_params(pad=9)
     clean(axes)
+    return figure, axes
+
+
+def draw_speed(plt, values: dict[str, dict[int, float]]):
+    lines = [(NAMES[name], COLORS[name], "solid", found) for name, found in values.items()]
+    figure, axes = draw_lines(plt, lines, -1, 0)
+    figure.subplots_adjust(left=0.085, right=0.8)
+    axes.set_xlabel("Clients at the same time")
     title(
         figure,
         "Output tokens per second",
-        "Higher is better. Over HTTP, 512 prompt tokens and 128 output tokens per request.",
+        "Higher is better. 512 prompt tokens and 128 output tokens per request, all prompts "
+        "different.",
+    )
+    return figure
+
+
+def draw_crowd(plt, values: dict[str, dict[int, float]]):
+    lines = [
+        (name, COLORS[engine], style, values[line])
+        for line, (name, engine, style) in CROWD_LINES.items()
+    ]
+    figure, axes = draw_lines(plt, lines, 0, 1)
+    figure.subplots_adjust(left=0.29, right=0.96)
+    axes.set_xlabel("Number of different questions among the 256 clients")
+    axes.yaxis.set_tick_params(labelleft=False, labelright=True)
+    title(
+        figure,
+        "Seconds until 256 clients have their complete replies",
+        "Lower is better. All ask at the same moment, 512 prompt tokens and 128 output tokens each.",
     )
     return figure
 
@@ -141,7 +243,8 @@ def draw(results: dict, directory: Path) -> list[Path]:
     paths = []
     with mpl.rc_context(STYLE):
         figures = {
-            "speed": draw_speed(plt, speeds(results)),
+            "speed": draw_speed(plt, speeds(results["suite"])),
+            "crowd": draw_crowd(plt, crowd_seconds(results["suite"])),
             "startup": draw_startup(plt, {part: start_seconds(results, part) for part in STARTS}),
         }
         for name, figure in figures.items():
@@ -153,7 +256,9 @@ def draw(results: dict, directory: Path) -> list[Path]:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("files", nargs="+", type=Path, help="JSON result files, one or more parts")
+    parser.add_argument(
+        "files", nargs="+", type=Path, help="JSON files of the suite and both startups"
+    )
     parser.add_argument("--output", type=Path, default=Path("docs/images"))
     args = parser.parse_args(argv)
     for path in draw(load(args.files), args.output):

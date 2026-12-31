@@ -616,8 +616,8 @@ def test_flags():
     assert parse_args(["--model", "p", "--reply-caching"])[0].enable_reply_caching
     assert config.enable_cuda_graphs
     assert not parse_args(["--model", "p", "--no-cuda-graphs"])[0].enable_cuda_graphs
-    assert config.enable_shared_replies
-    assert not parse_args(["--model", "p", "--no-shared-replies"])[0].enable_shared_replies
+    assert not config.enable_shared_replies
+    assert parse_args(["--model", "p", "--shared-replies"])[0].enable_shared_replies
 
 
 @pytest.mark.parametrize(

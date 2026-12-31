@@ -1,0 +1,199 @@
+{
+  "environment": {
+    "commit": "19cd9c1",
+    "date": "2026-12-30",
+    "gpu": "NVIDIA A10",
+    "driver": "620.70.10",
+    "cpu": "GenuineIntel family 6 model 106",
+    "cpu_count": 24,
+    "versions": {
+      "servellm": {
+        "servellm": "0.0.1",
+        "torch": "2.16.0",
+        "triton": "3.9.0",
+        "transformers": "5.27.1"
+      },
+      "vllm": {
+        "vllm": "0.36.0",
+        "torch": "2.14.0",
+        "triton": "3.8.0",
+        "transformers": "5.27.1"
+      },
+      "sglang": {
+        "sglang": "1.0.1",
+        "torch": "2.15.0",
+        "triton": "3.9.0",
+        "transformers": "5.19.0"
+      },
+      "nano-vllm": {
+        "nano-vllm": "0.2.0",
+        "torch": "2.8.0",
+        "triton": "3.4.0",
+        "transformers": "5.27.1"
+      }
+    },
+    "nano_vllm_commit": "bb823b3e06983d71485a8e1f23715ebd87d98ef8"
+  },
+  "options": {
+    "warmup_runs": 3,
+    "runs": 5,
+    "starts": 3,
+    "seed": 0,
+    "concurrency": [
+      1,
+      8,
+      32,
+      64
+    ],
+    "requests_per_client": 4,
+    "prompt_tokens": 512,
+    "output_tokens": 128,
+    "shared_concurrency": 32,
+    "prefix_tokens": 1024,
+    "own_tokens": 64,
+    "startup_prompt_tokens": 16,
+    "crowd_clients": 256,
+    "crowd_questions": [
+      1,
+      20,
+      256
+    ],
+    "crowd_spread_seconds": 1.0,
+    "crowd_warmup_runs": 1
+  },
+  "startup_kept": [
+    {
+      "engine": "vllm",
+      "settings": "default",
+      "unmeasured_first_start_seconds": 169.561192335,
+      "summary": {
+        "seconds": {
+          "median": 45.23052873000006,
+          "p90": 46.89256800499993
+        }
+      },
+      "runs": [
+        {
+          "seconds": 45.23052873000006
+        },
+        {
+          "seconds": 46.89256800499993
+        },
+        {
+          "seconds": 43.5664751920001
+        }
+      ]
+    },
+    {
+      "engine": "servellm",
+      "settings": "default",
+      "unmeasured_first_start_seconds": 11.05586694800013,
+      "summary": {
+        "seconds": {
+          "median": 8.775707302999763,
+          "p90": 8.79274401199973
+        }
+      },
+      "runs": [
+        {
+          "seconds": 8.79274401199973
+        },
+        {
+          "seconds": 8.767328435000309
+        },
+        {
+          "seconds": 8.775707302999763
+        }
+      ]
+    },
+    {
+      "engine": "vllm",
+      "settings": "fast start",
+      "unmeasured_first_start_seconds": 123.29402090799977,
+      "summary": {
+        "seconds": {
+          "median": 31.136604497999997,
+          "p90": 31.27092673800007
+        }
+      },
+      "runs": [
+        {
+          "seconds": 31.27092673800007
+        },
+        {
+          "seconds": 30.775570649999736
+        },
+        {
+          "seconds": 31.136604497999997
+        }
+      ]
+    },
+    {
+      "engine": "servellm",
+      "settings": "fast start",
+      "unmeasured_first_start_seconds": 8.070877982000184,
+      "summary": {
+        "seconds": {
+          "median": 7.7949890899999446,
+          "p90": 7.9224306780001825
+        }
+      },
+      "runs": [
+        {
+          "seconds": 7.7949890899999446
+        },
+        {
+          "seconds": 7.9224306780001825
+        },
+        {
+          "seconds": 7.602954415000113
+        }
+      ]
+    },
+    {
+      "engine": "sglang",
+      "settings": "fast start",
+      "unmeasured_first_start_seconds": 105.48439127699976,
+      "summary": {
+        "seconds": {
+          "median": 35.178711174,
+          "p90": 36.86228194499972
+        }
+      },
+      "runs": [
+        {
+          "seconds": 36.86228194499972
+        },
+        {
+          "seconds": 35.178711174
+        },
+        {
+          "seconds": 32.47130415299989
+        }
+      ]
+    },
+    {
+      "engine": "sglang",
+      "settings": "default",
+      "unmeasured_first_start_seconds": 107.35509218199968,
+      "summary": {
+        "seconds": {
+          "median": 38.107563493999805,
+          "p90": 39.37175590099969
+        }
+      },
+      "runs": [
+        {
+          "seconds": 39.37175590099969
+        },
+        {
+          "seconds": 37.98408209199988
+        },
+        {
+          "seconds": 38.107563493999805
+        }
+      ]
+    }
+  ],
+  "errors": []
+}

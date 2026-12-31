@@ -14,3 +14,4 @@ build/
 build-tests/
 # Local model checkpoints
 models/
+gpu-run-logs/

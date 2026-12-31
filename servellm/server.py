@@ -508,7 +508,7 @@ def parse_args(argv: list[str] | None = None) -> tuple[EngineConfig, str, int]:
     parser.add_argument("--no-prefix-caching", action="store_true")
     parser.add_argument("--reply-caching", action="store_true")
     parser.add_argument("--no-cuda-graphs", action="store_true")
-    parser.add_argument("--no-shared-replies", action="store_true")
+    parser.add_argument("--shared-replies", action="store_true")
     args = parser.parse_args(argv)
 
     try:
@@ -523,7 +523,7 @@ def parse_args(argv: list[str] | None = None) -> tuple[EngineConfig, str, int]:
             enable_prefix_caching=not args.no_prefix_caching,
             enable_reply_caching=args.reply_caching,
             enable_cuda_graphs=not args.no_cuda_graphs,
-            enable_shared_replies=not args.no_shared_replies,
+            enable_shared_replies=args.shared_replies,
         )
     except ValueError as exc:
         parser.error(str(exc))

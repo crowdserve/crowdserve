@@ -55,7 +55,7 @@ FAST_START = {
 }
 CROWD = {
     ("servellm", "default"): (),
-    ("servellm", "sharing off"): ("--no-shared-replies",),
+    ("servellm", "sharing on"): ("--shared-replies",),
     ("vllm", "default"): (),
     ("sglang", "default"): (),
 }
@@ -99,6 +99,16 @@ class Places:
     def python(self, engine: str) -> Path:
         environment = "servellm" if engine == "hugging-face" else engine
         return self.engines / environment / "bin" / "python"
+
+
+@dataclass
+class Running:
+    """A server that has sent its first token, `start_seconds` after its start."""
+
+    port: int
+    start_seconds: float
+    pid: int
+    log: Path
 
 
 def text_maker(tokenizer, rng: random.Random, token_range: tuple[int, int]) -> Callable:
@@ -217,8 +227,7 @@ def stop(process: subprocess.Popen) -> None:
 @contextlib.contextmanager
 def server(
     engine: str, places: Places, prompt: str, fast: bool = False, flags: tuple[str, ...] = ()
-) -> Iterator[tuple[int, float]]:
-    """Starts a server; gives its port and the seconds from its start to its first token."""
+) -> Iterator[Running]:
     wait_for_free_gpu()
     (port,) = free_ports(1)
     python = places.python(engine)
@@ -237,7 +246,7 @@ def server(
         )
     try:
         record = asyncio.run(first_reply(process, port, prompt))
-        yield port, record.first - began
+        yield Running(port, record.first - began, process.pid, log)
     except Exception as error:
         tail = log.read_text(errors="replace")[-3000:]
         raise RuntimeError(f"{error!r}\nEnd of the server's log:\n{tail}") from error
@@ -305,7 +314,8 @@ def http(places: Places, new_text: Callable, options: Options, errors: list[dict
 
     def run(engine: str) -> dict:
         points = []
-        with server(engine, places, first_prompt) as (port, _):
+        with server(engine, places, first_prompt) as running:
+            port = running.port
             test = asyncio.run(complete(port, TEST_PROMPT, TEST_OUTPUT_TOKENS))
             for workload in workloads:
                 runs = []
@@ -377,9 +387,9 @@ def crowd(places: Places, new_text: Callable, options: Options, errors: list[dic
     def run(pool, engine: str, settings: str) -> dict:
         points = []
         flags = CROWD[engine, settings]
-        with server(engine, places, first_prompt, flags=flags) as (port, _):
+        with server(engine, places, first_prompt, flags=flags) as running:
             for workload in workloads:
-                runs = crowd_runs(pool, port, workload["runs"])
+                runs = crowd_runs(pool, running.port, workload["runs"])
                 point = {key: workload[key] for key in ("questions", "spread_seconds")}
                 points.append(point | {"summary": summarize(runs), "runs": runs})
                 print(
@@ -406,17 +416,17 @@ def crowd(places: Places, new_text: Callable, options: Options, errors: list[dic
 
 
 def crowd_changes(entries: list[dict], engine: str) -> list[float] | None:
-    """ServeLLM's time against another engine's when a crowd repeats its questions (D-066)."""
+    """ServeLLM's time with sharing on against another engine's (D-066, D-076)."""
 
-    def seconds(name: str) -> list[float]:
+    def seconds(name: str, settings: str) -> list[float]:
         return [
             point["summary"]["all_complete_seconds"]["median"]
             for entry in entries
-            if (entry["engine"], entry["settings"]) == (name, "default")
+            if (entry["engine"], entry["settings"]) == (name, settings)
             for point in entry["points"][:2]
         ]
 
-    pairs = list(zip(seconds("servellm"), seconds(engine), strict=False))
+    pairs = list(zip(seconds("servellm", "sharing on"), seconds(engine, "default"), strict=False))
     return [ours / other - 1 for ours, other in pairs] or None
 
 
@@ -508,8 +518,8 @@ def startup(
             if number == 0 or not keep:
                 shutil.rmtree(caches, ignore_errors=True)
             prompt = new_text(options.startup_prompt_tokens)
-            with server(engine, places, prompt, fast) as (_, elapsed):
-                seconds.append(elapsed)
+            with server(engine, places, prompt, fast) as running:
+                seconds.append(running.start_seconds)
         runs = [{"seconds": value} for value in seconds[1:]]
         settings = "fast start" if fast else "default"
         print(f"{part}, {engine}, {settings}: {cell(summarize(runs), 'seconds')} s", flush=True)

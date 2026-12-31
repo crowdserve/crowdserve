@@ -10,7 +10,7 @@ import socket
 import time
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 MODEL_NAME = "qwen"
 REQUEST_TIMEOUT_SECONDS = 600
@@ -27,6 +27,7 @@ class Record:
     prompt_tokens: int
     completion_tokens: int
     text: str
+    gaps: list[float] = field(default_factory=list)
 
 
 class NotReady(Exception):
@@ -45,14 +46,24 @@ async def read_events(reader: asyncio.StreamReader) -> Iterator[str]:
                 yield line[5:].strip().decode()
 
 
-async def complete(port: int, prompt: str, output_tokens: int) -> Record:
+async def complete(
+    port: int,
+    prompt: str,
+    output_tokens: int,
+    ignore_eos: bool = True,
+    leave_after: int | None = None,
+) -> Record:
+    """Sends a request and reads the reply. `gaps` are the times between two pieces of text.
+
+    With `leave_after`, the client closes the connection after that many pieces.
+    """
     body = {
         "model": MODEL_NAME,
         "prompt": prompt,
         "max_tokens": output_tokens,
         "temperature": 0,
         "repetition_penalty": 1.0,
-        "ignore_eos": True,
+        "ignore_eos": ignore_eos,
         "stream": True,
         "stream_options": {"include_usage": True},
     }
@@ -62,8 +73,8 @@ async def complete(port: int, prompt: str, output_tokens: int) -> Record:
         f"Content-Length: {len(content)}\r\nConnection: close\r\n\r\n"
     )
     submitted = time.perf_counter()
-    first = first_text = last = usage = None
-    texts = []
+    first = first_text = last_text = last = usage = None
+    texts, gaps = [], []
     try:
         reader, writer = await asyncio.open_connection("127.0.0.1", port, limit=2**22)
     except OSError as error:
@@ -90,8 +101,12 @@ async def complete(port: int, prompt: str, output_tokens: int) -> Record:
             for choice in event["choices"]:
                 first, last = first or now, now
                 if choice["text"]:
-                    first_text = first_text or now
+                    if last_text is not None:
+                        gaps.append(now - last_text)
+                    first_text, last_text = first_text or now, now
                     texts.append(choice["text"])
+            if leave_after is not None and len(texts) >= leave_after:
+                return Record(submitted, first_text, last, 0, len(texts), "".join(texts), gaps)
     except (ConnectionError, asyncio.IncompleteReadError, IndexError) as error:
         raise NotReady(repr(error)) from error
     finally:
@@ -99,7 +114,7 @@ async def complete(port: int, prompt: str, output_tokens: int) -> Record:
     if first is None or usage is None:
         raise RuntimeError(f"the reply has no choices or no usage: {usage}")
     counts = usage["prompt_tokens"], usage["completion_tokens"]
-    return Record(submitted, first_text or first, last, *counts, "".join(texts))
+    return Record(submitted, first_text or first, last, *counts, "".join(texts), gaps)
 
 
 async def run_clients(port: int, clients: list[list[str]], output_tokens: int) -> list[Record]:

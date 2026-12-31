@@ -1,0 +1,389 @@
+{
+  "environment": {
+    "commit": "19cd9c1",
+    "date": "2026-12-30",
+    "device": "cuda",
+    "gpu": "NVIDIA A10",
+    "driver": "620.70.10",
+    "cuda": "13.2",
+    "cpu": "GenuineIntel family 6 model 106",
+    "pytorch": "2.16.0+cu132",
+    "triton": "3.9.0",
+    "python": "3.11.12",
+    "platform": "Linux-4.19.0-gvisor-x86_64-with-glibc2.36",
+    "config": {
+      "model_id": "Qwen/Qwen2.5-0.5B-Instruct",
+      "revision": "main",
+      "device": "cuda",
+      "dtype": "bfloat16",
+      "max_model_len": 4096,
+      "block_size": 16,
+      "gpu_memory_fraction": 0.85,
+      "num_blocks": 96615,
+      "max_num_batched_tokens": 4096,
+      "max_num_seqs": 64,
+      "enable_prefix_caching": true,
+      "enable_reply_caching": false,
+      "enable_cuda_graphs": true,
+      "enable_shared_replies": true,
+      "seed": 0
+    }
+  },
+  "options": {
+    "users": 32,
+    "turns": 5,
+    "max_tokens": 128,
+    "warmup_runs": 3,
+    "runs": 5,
+    "seed": 0,
+    "system_tokens": 256,
+    "user_tokens": 64,
+    "mean_start_gap": 0.5,
+    "mean_think_time": 2.0
+  },
+  "identical_replies_share": 0.3475,
+  "summary": {
+    "off": {
+      "elapsed_seconds": {
+        "median": 30.177625058000103,
+        "p90": 35.20802933499999
+      },
+      "time_per_output_token_seconds": {
+        "median": 0.005785033685040216,
+        "p90": 0.005959037811024919
+      },
+      "output_tokens_per_second": {
+        "median": 587.819616881925,
+        "p90": 645.2857035357574
+      },
+      "output_tokens": {
+        "median": 17923,
+        "p90": 19618
+      },
+      "prompt_tokens": {
+        "median": 112994,
+        "p90": 116354
+      },
+      "prefill_tokens_computed": {
+        "median": 27563,
+        "p90": 28994
+      },
+      "prefix_tokens_reused": {
+        "median": 85472,
+        "p90": 87360
+      },
+      "evictions": {
+        "median": 0,
+        "p90": 0
+      },
+      "preemptions": {
+        "median": 0,
+        "p90": 0
+      },
+      "retokenization_mismatch_rate": {
+        "median": 0.05625,
+        "p90": 0.1
+      },
+      "median_matching_share_of_reply": {
+        "median": 1.0,
+        "p90": 1.0
+      },
+      "time_to_first_token_seconds": {
+        "1": {
+          "median": 0.021643978000156494,
+          "p90": 0.023346364499957417
+        },
+        "2": {
+          "median": 0.022667096500072148,
+          "p90": 0.023143647500091902
+        },
+        "3": {
+          "median": 0.023082010000052833,
+          "p90": 0.023282007500029067
+        },
+        "4": {
+          "median": 0.02265165199992225,
+          "p90": 0.02300878100004411
+        },
+        "5": {
+          "median": 0.021774774499817795,
+          "p90": 0.02196306550013105
+        }
+      }
+    },
+    "on": {
+      "elapsed_seconds": {
+        "median": 29.303088667999873,
+        "p90": 35.140556883000045
+      },
+      "time_per_output_token_seconds": {
+        "median": 0.005756564080280002,
+        "p90": 0.006009537192912329
+      },
+      "output_tokens_per_second": {
+        "median": 581.4404137747489,
+        "p90": 648.0728843149584
+      },
+      "output_tokens": {
+        "median": 17775,
+        "p90": 19794
+      },
+      "prompt_tokens": {
+        "median": 112852,
+        "p90": 116488
+      },
+      "prefill_tokens_computed": {
+        "median": 13741,
+        "p90": 13851
+      },
+      "prefix_tokens_reused": {
+        "median": 99168,
+        "p90": 102688
+      },
+      "evictions": {
+        "median": 0,
+        "p90": 0
+      },
+      "preemptions": {
+        "median": 0,
+        "p90": 0
+      },
+      "retokenization_mismatch_rate": {
+        "median": 0.06875,
+        "p90": 0.10625
+      },
+      "median_matching_share_of_reply": {
+        "median": 1.0,
+        "p90": 1.0
+      },
+      "time_to_first_token_seconds": {
+        "1": {
+          "median": 0.022499351499845943,
+          "p90": 0.023191958999859708
+        },
+        "2": {
+          "median": 0.02217429800020909,
+          "p90": 0.022649593500091214
+        },
+        "3": {
+          "median": 0.02220423149992712,
+          "p90": 0.02323335600021892
+        },
+        "4": {
+          "median": 0.022306769000124405,
+          "p90": 0.022541506499919706
+        },
+        "5": {
+          "median": 0.02208633899999768,
+          "p90": 0.02291328149999572
+        }
+      }
+    }
+  },
+  "runs": {
+    "off": [
+      {
+        "elapsed_seconds": 35.20802933499999,
+        "time_to_first_token_seconds": {
+          "1": 0.021396475000074133,
+          "2": 0.022069760000022143,
+          "3": 0.023282007500029067,
+          "4": 0.0218895519999478,
+          "5": 0.021607452000125704
+        },
+        "time_per_output_token_seconds": 0.005959037811024919,
+        "output_tokens_per_second": 557.2024441736623,
+        "output_tokens": 19618,
+        "prompt_tokens": 116354,
+        "prefill_tokens_computed": 28994,
+        "prefix_tokens_reused": 87360,
+        "evictions": 0,
+        "preemptions": 0,
+        "retokenization_mismatch_rate": 0.04375,
+        "median_matching_share_of_reply": 1.0
+      },
+      {
+        "elapsed_seconds": 27.775293798999883,
+        "time_to_first_token_seconds": {
+          "1": 0.021642572000018845,
+          "2": 0.022667096500072148,
+          "3": 0.022602710499768364,
+          "4": 0.02265165199992225,
+          "5": 0.021877560000120866
+        },
+        "time_per_output_token_seconds": 0.005701830854330927,
+        "output_tokens_per_second": 645.2857035357574,
+        "output_tokens": 17923,
+        "prompt_tokens": 112994,
+        "prefill_tokens_computed": 27522,
+        "prefix_tokens_reused": 85472,
+        "evictions": 0,
+        "preemptions": 0,
+        "retokenization_mismatch_rate": 0.0625,
+        "median_matching_share_of_reply": 1.0
+      },
+      {
+        "elapsed_seconds": 30.177625058000103,
+        "time_to_first_token_seconds": {
+          "1": 0.023346364499957417,
+          "2": 0.023143647500091902,
+          "3": 0.023082010000052833,
+          "4": 0.022375304999968648,
+          "5": 0.02196306550013105
+        },
+        "time_per_output_token_seconds": 0.005744828503560089,
+        "output_tokens_per_second": 587.819616881925,
+        "output_tokens": 17739,
+        "prompt_tokens": 112971,
+        "prefill_tokens_computed": 27563,
+        "prefix_tokens_reused": 85408,
+        "evictions": 0,
+        "preemptions": 0,
+        "retokenization_mismatch_rate": 0.05625,
+        "median_matching_share_of_reply": 1.0
+      },
+      {
+        "elapsed_seconds": 28.950819080999736,
+        "time_to_first_token_seconds": {
+          "1": 0.021643978000156494,
+          "2": 0.021144784499938396,
+          "3": 0.02308612050001102,
+          "4": 0.02279085250006574,
+          "5": 0.021774774499817795
+        },
+        "time_per_output_token_seconds": 0.005785033685040216,
+        "output_tokens_per_second": 645.0594695697678,
+        "output_tokens": 18675,
+        "prompt_tokens": 114599,
+        "prefill_tokens_computed": 28215,
+        "prefix_tokens_reused": 86384,
+        "evictions": 0,
+        "preemptions": 0,
+        "retokenization_mismatch_rate": 0.0125,
+        "median_matching_share_of_reply": 1.0
+      },
+      {
+        "elapsed_seconds": 31.796495845999743,
+        "time_to_first_token_seconds": {
+          "1": 0.02220077650008534,
+          "2": 0.022724482000057833,
+          "3": 0.021801655499984918,
+          "4": 0.02300878100004411,
+          "5": 0.021464901000172176
+        },
+        "time_per_output_token_seconds": 0.005907998227150881,
+        "output_tokens_per_second": 501.72195317576217,
+        "output_tokens": 15953,
+        "prompt_tokens": 108558,
+        "prefill_tokens_computed": 25918,
+        "prefix_tokens_reused": 82640,
+        "evictions": 0,
+        "preemptions": 0,
+        "retokenization_mismatch_rate": 0.1,
+        "median_matching_share_of_reply": 1.0
+      }
+    ],
+    "on": [
+      {
+        "elapsed_seconds": 35.140556883000045,
+        "time_to_first_token_seconds": {
+          "1": 0.022499351499845943,
+          "2": 0.02217429800020909,
+          "3": 0.02220423149992712,
+          "4": 0.022306769000124405,
+          "5": 0.02255797750012789
+        },
+        "time_per_output_token_seconds": 0.006009537192912329,
+        "output_tokens_per_second": 563.2807717277739,
+        "output_tokens": 19794,
+        "prompt_tokens": 116488,
+        "prefill_tokens_computed": 13800,
+        "prefix_tokens_reused": 102688,
+        "evictions": 0,
+        "preemptions": 0,
+        "retokenization_mismatch_rate": 0.06875,
+        "median_matching_share_of_reply": 1.0
+      },
+      {
+        "elapsed_seconds": 27.427470629000254,
+        "time_to_first_token_seconds": {
+          "1": 0.022353175500029465,
+          "2": 0.022649593500091214,
+          "3": 0.02323335600021892,
+          "4": 0.021304763999978604,
+          "5": 0.02208633899999768
+        },
+        "time_per_output_token_seconds": 0.005756564080280002,
+        "output_tokens_per_second": 648.0728843149584,
+        "output_tokens": 17775,
+        "prompt_tokens": 112852,
+        "prefill_tokens_computed": 13684,
+        "prefix_tokens_reused": 99168,
+        "evictions": 0,
+        "preemptions": 0,
+        "retokenization_mismatch_rate": 0.0875,
+        "median_matching_share_of_reply": 1.0
+      },
+      {
+        "elapsed_seconds": 29.303088667999873,
+        "time_to_first_token_seconds": {
+          "1": 0.023191958999859708,
+          "2": 0.02235179500007689,
+          "3": 0.021671321499979967,
+          "4": 0.02139527199983604,
+          "5": 0.02291328149999572
+        },
+        "time_per_output_token_seconds": 0.005685302685040326,
+        "output_tokens_per_second": 581.4404137747489,
+        "output_tokens": 17038,
+        "prompt_tokens": 111757,
+        "prefill_tokens_computed": 13741,
+        "prefix_tokens_reused": 98016,
+        "evictions": 0,
+        "preemptions": 0,
+        "retokenization_mismatch_rate": 0.05,
+        "median_matching_share_of_reply": 1.0
+      },
+      {
+        "elapsed_seconds": 28.996194684999864,
+        "time_to_first_token_seconds": {
+          "1": 0.0228355525000552,
+          "2": 0.021328614499907417,
+          "3": 0.022048640500088368,
+          "4": 0.022541506499919706,
+          "5": 0.021974357499857433
+        },
+        "time_per_output_token_seconds": 0.005749214527557299,
+        "output_tokens_per_second": 618.2880269208016,
+        "output_tokens": 17928,
+        "prompt_tokens": 113134,
+        "prefill_tokens_computed": 13438,
+        "prefix_tokens_reused": 99696,
+        "evictions": 0,
+        "preemptions": 0,
+        "retokenization_mismatch_rate": 0.01875,
+        "median_matching_share_of_reply": 1.0
+      },
+      {
+        "elapsed_seconds": 31.780324910000218,
+        "time_to_first_token_seconds": {
+          "1": 0.02240227499987668,
+          "2": 0.022008741999798076,
+          "3": 0.022608438999895952,
+          "4": 0.02231070149991865,
+          "5": 0.021634667499938587
+        },
+        "time_per_output_token_seconds": 0.005894367921256891,
+        "output_tokens_per_second": 510.50453530432105,
+        "output_tokens": 16224,
+        "prompt_tokens": 108763,
+        "prefill_tokens_computed": 13851,
+        "prefix_tokens_reused": 94912,
+        "evictions": 0,
+        "preemptions": 0,
+        "retokenization_mismatch_rate": 0.10625,
+        "median_matching_share_of_reply": 1.0
+      }
+    ]
+  }
+}

@@ -36,6 +36,7 @@ base_image = (
 
 def with_repo(image: modal.Image) -> modal.Image:
     ignore = [".git", ".venv", "venv", "build", "build-tests", "models", "**/__pycache__"]
+    ignore.append(LOG_FOLDER)
     return image.add_local_dir(LOCAL_REPO, REPO, copy=True, ignore=ignore).run_commands(
         f"cd {REPO} && pip install -e '.[dev,cuda]'"
     )

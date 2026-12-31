@@ -161,10 +161,11 @@ def test_metrics(script):
 
 
 def test_reply_without_text_is_not_an_error(script, places, fake_servers):
-    with script.server("vllm", places, "silent word") as (port, seconds):
+    with script.server("vllm", places, "silent word") as running:
         clients = [["silent word", "word word"]]
-        silent, normal = asyncio.run(script.run_clients(port, clients, 6))
-    assert seconds > 0.3
+        silent, normal = asyncio.run(script.run_clients(running.port, clients, 6))
+        assert os.getsid(running.pid) == running.pid
+    assert running.start_seconds > 0.3
     script.check([silent, normal], 2, 6)
     assert (silent.text, normal.text) == ("", "a " * 5)
     assert silent.submitted < silent.first <= silent.last
@@ -292,7 +293,7 @@ def test_crowd_part(script, client, places, fake_servers, monkeypatch):
     assert errors == []
     assert sorted(flags) == [
         ("servellm", ()),
-        ("servellm", ("--no-shared-replies",)),
+        ("servellm", ("--shared-replies",)),
         ("sglang", ()),
         ("vllm", ()),
     ]
@@ -320,8 +321,8 @@ def test_rule_for_the_crowd_claim(script, others, changes, verdict):
 
     entries = [
         entry("vllm", "default", (*others, 1.0)),
-        entry("servellm", "sharing off", (9.0, 9.0, 9.0)),
-        entry("servellm", "default", (1.0, 1.0, 9.0)),
+        entry("servellm", "default", (9.0, 9.0, 9.0)),
+        entry("servellm", "sharing on", (1.0, 1.0, 9.0)),
     ]
     alone = {"all_complete_seconds": {"median": 0.5}}
     text = "\n".join(script.crowd_section(entries, alone, script.asdict(script.Options())))

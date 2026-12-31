@@ -51,13 +51,16 @@ def install(engine: str, *packages: str) -> str:
     )
 
 
-image = with_repo(
+engines_image = (
     base_image.pip_install("uv")
     .run_commands(install("vllm", VLLM))
     .run_commands(install("sglang", SGLANG))
     .run_commands(install("nano-vllm", "torch==2.8.0", FLASH_ATTENTION, NANO_VLLM))
     .dockerfile_commands(CUDA_TOOLKIT)
-).run_commands(install("servellm", f"servellm[cuda] @ file://{REPO}"))
+)
+image = with_repo(engines_image).run_commands(
+    install("servellm", f"servellm[cuda] @ file://{REPO}")
+)
 image = image.env({"PYTHONPATH": f"{REPO}/scripts", "NANO_VLLM_COMMIT": NANO_VLLM_COMMIT})
 app = modal.App("servellm-comparison", image=image)
 
