@@ -13,6 +13,7 @@ One NVIDIA A10 per engine, the same model and prompts, 85% of the GPU memory, an
 | | CrowdServe | vLLM | SGLang | Hugging Face |
 | --- | ---: | ---: | ---: | ---: |
 | 256 clients, 1 question: all replies complete (s) | **1.0** with `--shared-replies`, 5.3 without | 1.7 | 3.1 | |
+| The same behind a [proxy](docs/BENCHMARKS.md#shared-replies-against-a-proxy) that merges equal requests (s) | 0.62 | 0.45 | **0.44** | |
 | 256 clients, 256 questions: all replies complete (s) | 7.8 with `--shared-replies`, 8.0 without | **4.6** | 4.7 | |
 | First start of the server to the first token (s) | **9.5** | 168.1 | 106.8 | |
 | Output tokens per second, 1 client | 223 | 306 | **313** | 56 |
@@ -20,7 +21,9 @@ One NVIDIA A10 per engine, the same model and prompts, 85% of the GPU memory, an
 | Highest rate of realistic traffic within the MLPerf limits (requests per second) | 12 | 20 | **24** | |
 | GSM8K, right answers of 1,319 | 656 | 651 | 635 | 651 |
 
-CrowdServe is first when a crowd repeats its questions and when a server starts. It is behind vLLM and SGLang in general speed, at 46% to 73% of their tokens per second. The differences on GSM8K are within what chance explains.
+CrowdServe is first when a crowd repeats its questions and when a server starts. But if all requests are exactly equal, there is a simpler way that is faster: a small proxy that sends them to the engine only once. Shared replies are for the case in which the users ask the same but want different lengths. There they are 2.8 to 4.3 times as fast as this proxy in front of CrowdServe, and level with it in front of vLLM ([details](docs/BENCHMARKS.md#shared-replies-against-a-proxy)).
+
+CrowdServe is behind vLLM and SGLang in general speed, at 46% to 73% of their tokens per second. The differences on GSM8K are within what chance explains.
 
 [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) has every number, including all the ones we lose, and explains where CrowdServe is slower and why.
 
