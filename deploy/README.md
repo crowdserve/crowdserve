@@ -186,3 +186,21 @@ To change the API key, the name or the number of engines, run both commands of s
 2. `python -m modal app stop crowdserve-engines`
 3. `python -m modal workspace proxy-tokens delete wk-ID_OF_THE_KEY`
 4. Delete `deploy/.env.json`, `deploy/aws/.env` and the `.pem` file.
+
+## Reusing a server from ServeLLM
+
+If the server previously ran the ServeLLM demo, stop and disable the old
+service before installing CrowdServe. Both routers use the same ports.
+
+Connect using the existing SSH key and the server's current public IPv4 address:
+
+```bash
+ssh -i ~/Downloads/servellm-demo.pem ubuntu@SERVER_IP \
+  'sudo systemctl disable --now servellm-demo'
+Then follow the router installation steps above, using the existing SSH key.
+The server's public IPv4 address may change after a stop and restart.
+Deployment verification
+The two Modal engines were checked for authentication, wake-up, streaming,
+client disconnect handling and idle sleep. The end-to-end deployment check
+also verified API-key protection, streaming, chat routing and failover between
+the engines without failed requests.
