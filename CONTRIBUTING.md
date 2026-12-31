@@ -42,11 +42,6 @@ Two groups of tests are skipped when they cannot run: `gpu` needs an NVIDIA GPU,
 ## Release a version
 
 1. Change `__version__` in `crowdserve/__init__.py` and merge it to `main`.
-2. Tag that commit and push the tag:
+2. On GitHub, open [a new release](https://github.com/crowdserve/crowdserve/releases/new), enter a new tag like `v0.1.0` for `main`, and publish the release.
 
-   ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
-   ```
-
-`.github/workflows/release.yml` then builds a wheel for every Python version, runs the tests against each one, and publishes them on PyPI. A version on PyPI can never be replaced, only followed by a new one.
+The new tag starts `.github/workflows/release.yml`. It builds a wheel for every Python version, runs the tests against each one, and publishes them on PyPI. Zenodo archives the release and gives it a DOI. A version on PyPI can never be replaced, only followed by a new one.

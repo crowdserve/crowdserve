@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: If you use CrowdServe in your work, please cite it as below.
+type: software
+title: "CrowdServe: an LLM inference engine that computes equal replies once"
+abstract: >-
+  An inference engine for Qwen2.5-0.5B-Instruct with an OpenAI-compatible server. When many
+  users ask the same question at the same moment, it computes the answer once and streams it to
+  all of them, including the users who arrive while it is still being written. The scheduler and
+  the KV cache manager are C++20, and the decode step runs a Triton attention kernel inside CUDA
+  Graphs.
+authors:
+  - family-names: Varanasi
+    given-names: Vineeth Karthikeya
+  - family-names: Diddigam
+    given-names: Abhinav Krishna
+license: Apache-2.0
+repository-code: https://github.com/crowdserve/crowdserve
+keywords:
+  - llm
+  - inference
+  - serving
+  - kv-cache
+  - prefix-caching
