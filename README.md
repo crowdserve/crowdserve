@@ -51,10 +51,10 @@ Ask it something from a second terminal:
 ```bash
 curl http://127.0.0.1:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{"messages": [{"role": "user", "content": "What is a KV cache?"}], "max_tokens": 100}'
+  -d '{"messages": [{"role": "user", "content": "What is a KV cache?"}], "max_tokens": 100, "temperature": 0}'
 ```
 
-Any OpenAI client works with `http://127.0.0.1:8000/v1` as its base URL. `/stats` shows what the cache and the queue are doing.
+Any OpenAI client works with `http://127.0.0.1:8000/v1` as its base URL. A request without `temperature`, `top_p` or `top_k` gets the values that the authors of the model recommend, which are 0.7, 0.8 and 20 here. `/stats` shows what the cache and the queue are doing.
 
 For several copies of the engine, start one server per copy and the router in front of them:
 

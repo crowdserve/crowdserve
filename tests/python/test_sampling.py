@@ -1,8 +1,10 @@
+import json
+
 import pytest
 import torch
 
 import crowdserve.engine as engine_module
-from crowdserve.sampling import SamplingParams, sample, sample_batch
+from crowdserve.sampling import SamplingParams, recommended_sampling, sample, sample_batch
 
 LOGITS = torch.tensor([1.0, 5.0, 2.0, 3.0])
 
@@ -140,3 +142,10 @@ def test_greedy_batch_is_read_once(monkeypatch):
     monkeypatch.setattr(torch.Tensor, "item", lambda x: pytest.fail("one row was read alone"))
     sample_batch(torch.randn(8, 50), [SamplingParams(temperature=0)] * 8, [None] * 8)
     assert reads == [(8,)]
+
+
+def test_recommended_sampling_comes_from_the_model(tmp_path):
+    assert recommended_sampling(str(tmp_path)) == SamplingParams()
+    config = {"temperature": 0.7, "top_p": 0.8, "top_k": None, "repetition_penalty": 1.1}
+    (tmp_path / "generation_config.json").write_text(json.dumps(config))
+    assert recommended_sampling(str(tmp_path)) == SamplingParams(temperature=0.7, top_p=0.8)

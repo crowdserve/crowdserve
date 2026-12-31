@@ -23,7 +23,7 @@ from crowdserve.config import EngineConfig
 from crowdserve.engine import LLMEngine, RequestOutput
 from crowdserve.engine_thread import EngineThread, RequestHandle
 from crowdserve.model.hub import find_model
-from crowdserve.sampling import SamplingParams
+from crowdserve.sampling import SamplingParams, recommended_sampling
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +86,7 @@ class ServerState:
     def __init__(self, config: EngineConfig) -> None:
         self.config = config
         self.tokenizer = None
+        self.defaults = SamplingParams()
         self.engine_thread: EngineThread | None = None
         self.outbox: _Outbox | None = None
         self.load_failed = False
@@ -96,12 +97,14 @@ class ServerState:
     def load(self, load_engine: Callable, load_tokenizer: Callable) -> None:
         try:
             tokenizer = load_tokenizer(self.config)
+            defaults = recommended_sampling(self.config.model_path)
             engine_thread = EngineThread(load_engine(self.config))
             with self._lock:
                 if self._closing:
                     return
                 engine_thread.start()
                 self.tokenizer = tokenizer
+                self.defaults = defaults
                 self.engine_thread = engine_thread
         except Exception:
             logger.exception("Loading the engine failed")
@@ -181,7 +184,7 @@ def create_app(
 
 async def _generate(state: ServerState, request: Request, chat: bool) -> Response:
     engine_thread = state.ready_thread()
-    api_request = _parse_request(await request.body(), chat, state.config)
+    api_request = _parse_request(await request.body(), chat, state.config, state.defaults)
     prompt_token_ids = _encode(state, api_request)
 
     results: asyncio.Queue = asyncio.Queue()
@@ -366,7 +369,9 @@ def _reject_constant(name: str) -> None:
     raise ValueError(f"{name} is not valid JSON")
 
 
-def _parse_request(raw: bytes, chat: bool, config: EngineConfig) -> ApiRequest:
+def _parse_request(
+    raw: bytes, chat: bool, config: EngineConfig, defaults: SamplingParams
+) -> ApiRequest:
     try:
         body = json.loads(raw, parse_constant=_reject_constant)
     except (ValueError, RecursionError) as exc:
@@ -388,7 +393,7 @@ def _parse_request(raw: bytes, chat: bool, config: EngineConfig) -> ApiRequest:
         raise _invalid("stream_options must be an object")
     stream_options = {key: value for key, value in stream_options.items() if value is not None}
 
-    max_tokens = _integer(body, "max_tokens", SamplingParams.max_tokens, minimum=1)
+    max_tokens = _integer(body, "max_tokens", defaults.max_tokens, minimum=1)
     if chat:
         max_tokens = _integer(body, "max_completion_tokens", max_tokens, minimum=1)
 
@@ -398,9 +403,9 @@ def _parse_request(raw: bytes, chat: bool, config: EngineConfig) -> ApiRequest:
         prompt="" if chat else _prompt(body),
         messages=_messages(body) if chat else [],
         params=SamplingParams(
-            temperature=_number(body, "temperature", 1.0, 0.0, math.inf),
-            top_p=_top_p(body),
-            top_k=_integer(body, "top_k", -1, minimum=-1),
+            temperature=_number(body, "temperature", defaults.temperature, 0.0, math.inf),
+            top_p=_top_p(body, defaults.top_p),
+            top_k=_integer(body, "top_k", defaults.top_k, minimum=-1),
             max_tokens=max_tokens,
             stop=_stop(body),
             seed=_seed(body),
@@ -448,8 +453,8 @@ def _number(body: dict, name: str, default: float, low: float, high: float) -> f
     return value
 
 
-def _top_p(body: dict) -> float:
-    value = _number(body, "top_p", 1.0, 0.0, 1.0)
+def _top_p(body: dict, default: float) -> float:
+    value = _number(body, "top_p", default, 0.0, 1.0)
     if value == 0:
         raise _invalid("top_p is out of range")
     return value
