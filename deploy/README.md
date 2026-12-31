@@ -162,6 +162,16 @@ Any OpenAI client works too, with `https://my-demo.duckdns.org/v1` as its base U
 2. Run `python deploy/check.py`, or open `https://my-demo.duckdns.org/health` in a browser. It shows `{"status":"ok"}` when an engine is awake.
 3. **Afterwards: "Instance state", "Stop instance".** If you forget it, the server does it after 2 hours. "Terminate" deletes the server.
 
+## Reusing a server from ServeLLM
+
+ServeLLM was the name of this project before. If your server has run its demo, stop the old service before step 4, because both routers use the same ports:
+
+```bash
+ssh -i ~/Downloads/servellm-demo.pem ubuntu@ADDRESS 'sudo systemctl disable --now servellm-demo'
+```
+
+Then follow step 4 with the old `.pem` file. The address is a new one after every start.
+
 ## When something does not work
 
 To look at the server: `ssh -i ~/Downloads/crowdserve-demo.pem ubuntu@ADDRESS`. The address is a new one after every start.
@@ -187,20 +197,6 @@ To change the API key, the name or the number of engines, run both commands of s
 3. `python -m modal workspace proxy-tokens delete wk-ID_OF_THE_KEY`
 4. Delete `deploy/.env.json`, `deploy/aws/.env` and the `.pem` file.
 
-## Reusing a server from ServeLLM
+## What was checked
 
-If the server previously ran the ServeLLM demo, stop and disable the old
-service before installing CrowdServe. Both routers use the same ports.
-
-Connect using the existing SSH key and the server's current public IPv4 address:
-
-```bash
-ssh -i ~/Downloads/servellm-demo.pem ubuntu@SERVER_IP \
-  'sudo systemctl disable --now servellm-demo'
-Then follow the router installation steps above, using the existing SSH key.
-The server's public IPv4 address may change after a stop and restart.
-Deployment verification
-The two Modal engines were checked for authentication, wake-up, streaming,
-client disconnect handling and idle sleep. The end-to-end deployment check
-also verified API-key protection, streaming, chat routing and failover between
-the engines without failed requests.
+Both test scripts passed on our own demo, with two engines on Modal and the router on AWS. `check_engines.py` tested each engine: the key, waking up, streaming, clients that leave early, and going to sleep. `check.py` tested the whole demo: the API key, streaming, conversations that stay on one engine, and an engine that fails while requests come in. No request failed.
