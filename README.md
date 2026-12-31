@@ -70,7 +70,7 @@ On other systems, or to change the code, [build it from source](CONTRIBUTING.md#
 
 - One model family (Qwen2.5), and one GPU per engine. All results are from one model on one type of GPU.
 - Long prompts are not split into parts. When half of the prompts have 2,048 tokens, 1 of 100 tokens comes after a gap of 74 ms or more, against 8 ms for a typical one.
-- A shared reply needs the same prompt, temperature 0, and users who ask while the reply is still being written. Different prompts gain nothing from it. We do not know how often real users do this.
+- A shared reply needs the same prompt, temperature 0, and users who ask while the reply is still being written. Different prompts gain nothing from it. In ordinary chats this is rare: in 1.9 million requests from public conversations, 0.45% were equal to one of the 100 before them from another user ([how we counted](docs/BENCHMARKS.md#how-often-equal-requests-occur)). It is made for crowds: a live event, a class, a public demo.
 - The server has no login and no rate limit. Put something in front of it before you open it to the internet, as the deployment guide does.
 
 ## License

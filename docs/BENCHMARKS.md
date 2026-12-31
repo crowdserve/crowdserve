@@ -113,6 +113,28 @@ Requests arrive at random moments, whether the engine is ready or not. The lengt
 
 With shared replies and one question, CrowdServe is done 40% sooner than vLLM and 67% sooner than SGLang; with 20 questions, 20% and 55%. With 64 questions it is level with vLLM. With 128 and 256 it is behind both. Sharing is the whole reason for the good numbers: without it CrowdServe is the slowest in every column.
 
+## How often equal requests occur
+
+The crowd above is made up. To see how often people really send equal requests, we counted them in [WildChat-1M](https://huggingface.co/datasets/allenai/WildChat-1M) (ODC-BY), public conversations with ChatGPT: 1,943,012 requests from 186,819 users in 387 days. A request is one message together with the whole conversation before it, because that is the prompt an engine sees.
+
+| Equal to a request | All messages, from anybody | All messages, from another user | First messages, from anybody | First messages, from another user |
+| --- | ---: | ---: | ---: | ---: |
+| among the 10 before it | 2.43% | 0.15% | 7.15% | 0.53% |
+| among the 100 before it | 3.91% | 0.45% | 10.14% | 1.66% |
+| among the 1,000 before it | 5.01% | 1.27% | 12.40% | 3.57% |
+| in the 10 seconds before it | 0.23% | 0.01% | 0.54% | 0.02% |
+| at any time before it | 6.56% | 2.81% | 15.26% | 6.50% |
+
+If about 100 requests are in progress at once, the second row says how many new ones could share a reply. In ordinary chats that is little. Most repeats come from the same user, who may well want a different reply. Shared replies are for the cases in which many people are led to the same question, and these conversations have no such case that we know of.
+
+What this count cannot tell:
+
+- The shares are upper limits. Only requests at temperature 0 can share a reply, and the count does not look at the temperature. It also treats all versions of the model as one.
+- The rows with seconds belong to this service, which got one request in 17 seconds on average. A busier one has more equal requests in the same time. That is why the other rows count requests.
+- A user is an IP address here. One person can have several, and several people can share one.
+
+The [full table](../benchmarks/results/2026-12-31-equal-requests.md) has more rows.
+
 ## What each part brings
 
 CrowdServe against itself, with one part switched off or on.
@@ -180,7 +202,7 @@ python scripts/gpu_suite_modal.py --status
 python scripts/gpu_suite_modal.py --download
 ```
 
-The first command prints the plan and the expected cost, the second is a short trial, and the third starts the full run, which goes on without your computer. To draw the charts again:
+The first command prints the plan and the expected cost, the second is a short trial, and the third starts the full run, which goes on without your computer. To count the equal requests again, which needs no GPU: `python -m modal run scripts/count_repeats_modal.py`. To draw the charts again:
 
 ```bash
 pip install -e ".[bench]"

@@ -4,5 +4,5 @@ Each run has a `.md` file to read and a `.json` file with all raw values, settin
 
 Two things to know about the names:
 
-- The hash in a file name is a commit of the private repository in which CrowdServe was developed. It does not exist in this one.
-- The project was called ServeLLM when these runs were made. We changed the name in the files and removed references to our internal notes. The numbers are as they were measured.
+- The hash in the name of a file from 2026-12-30 or earlier is a commit of the private repository in which CrowdServe was developed. It does not exist in this one.
+- The project was called ServeLLM when those runs were made. We changed the name in the files and removed references to our internal notes. The numbers are as they were measured.
