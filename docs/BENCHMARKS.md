@@ -113,6 +113,31 @@ Requests arrive at random moments, whether the engine is ready or not. The lengt
 
 With shared replies and one question, CrowdServe is done 40% sooner than vLLM and 67% sooner than SGLang; with 20 questions, 20% and 55%. With 64 questions it is level with vLLM. With 128 and 256 it is behind both. Sharing is the whole reason for the good numbers: without it CrowdServe is the slowest in every column.
 
+## Shared replies against a proxy
+
+Equal requests can also be merged without touching the engine: a proxy in front of it sends them on once and copies the reply to everybody. [Ours](../benchmarks/merging_proxy.py) also serves clients that arrive while the reply is being written. It works with every engine, but it compares bytes, so requests with different length limits are different requests for it.
+
+The crowd is the same as above, in a separate run with 3 repeats. "Own lengths" means that every client has its own limit, a random number from 64 to 191 tokens. All replies complete, in seconds:
+
+| Different questions | 1 | 20 | 256 | 1, within 1 s | 1, own lengths | 20, own lengths |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| CrowdServe, `--shared-replies` | 1.09 | 1.55 | 7.88 | 1.67 | 1.28 | **1.89** |
+| CrowdServe, default | 5.39 | 5.85 | 7.96 | 5.79 | 8.18 | 8.61 |
+| CrowdServe behind the proxy | 0.62 | 1.13 | 7.89 | **1.19** | 3.58 | 8.18 |
+| vLLM | 1.91 | 1.95 | **4.57** | 2.25 | 1.88 | 1.99 |
+| vLLM behind the proxy | 0.45 | **0.74** | 4.66 | 1.26 | **1.20** | 2.01 |
+| SGLang | 3.17 | 3.37 | 4.79 | 3.62 | 3.71 | 3.66 |
+| SGLang behind the proxy | **0.44** | 0.76 | 4.92 | 1.23 | 1.39 | 3.52 |
+
+By our rule from before the run, one side is faster only if the medians differ by at least 10% and the repeats do not overlap:
+
+- **Exactly equal requests: the proxy wins**, in front of all three engines. With one question it is done 43% sooner than shared replies in front of CrowdServe itself, and 58% sooner in front of vLLM.
+- **Own lengths: shared replies win on the same engine**, 2.8 times as fast with one question and 4.3 times with 20. The proxy can only merge requests that happen to have the same length too. Against vLLM behind the proxy they are level in both cases. With 20 questions they are also level with vLLM alone.
+
+Why does the proxy win on the same engine? With one question it is ahead by 0.47 s, and 0.42 s of that have passed when the first token arrives (TTFT p50 56 ms against 472 ms). With shared replies the server still reads all 256 requests and turns each prompt into tokens, one after another, before the engine can see that they are equal. The proxy compares bytes and passes on one request.
+
+So a proxy is the better choice if the requests are exactly equal, for example behind a button in a demo. Shared replies are worth it if the same question comes with different limits, and even then an engine that is faster in general can make up for them. The [full report](../benchmarks/results/2026-12-31-649b31e-suite.md) of this run has the ranges and the times to the first token.
+
 ## How often equal requests occur
 
 The crowd above is made up. To see how often people really send equal requests, we counted them in [WildChat-1M](https://huggingface.co/datasets/allenai/WildChat-1M) (ODC-BY), public conversations with ChatGPT: 1,943,012 requests from 186,819 users in 387 days. A request is one message together with the whole conversation before it, because that is the prompt an engine sees.
@@ -192,7 +217,7 @@ All result files with settings and versions are in [`benchmarks/results/`](../be
 
 ## Repeat the measurements
 
-To repeat all measurements on [Modal](https://modal.com) (it needs an account and `pip install modal`; the full run cost 13.49 dollars):
+To repeat all measurements on [Modal](https://modal.com) (it needs an account and `pip install modal`; the full run cost 13.49 dollars, and the part with the proxy, which was added later, 1.96):
 
 ```bash
 python benchmarks/suite_plan.py

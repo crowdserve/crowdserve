@@ -81,6 +81,7 @@ def context(script, loads, pool, tmp_path, monkeypatch):
         crowd_clients=6,
         questions=(1, 6),
         crowd_runs=2,
+        merging=(script.Crowd(1), script.Crowd(6, 1.0), script.Crowd(2, own_limits=True)),
         exam_clients=4,
         soak_rate=20,
         soak_seconds=1,
@@ -285,6 +286,33 @@ def test_crowd_part(script, plans, context):
     assert all(len(point["runs"]) == 2 for point in result["points"])
     assert result["points"][-1]["runs"][0]["seconds"] > 0.5
     assert result["clients_alone_seconds"] > 0
+
+
+def test_merging_part(script, plans, context, monkeypatch):
+    seen = []
+
+    def run_load(pool, port, clients):
+        seen.append([client.requests[0] for client in clients])
+        return load("suite_load").run_load(pool, port, clients)
+
+    monkeypatch.setattr(script, "run_load", run_load)
+    result = script.run_step(context, plans.Step("merging", "vllm", 1, 1))
+    kinds = [(p["questions"], p["spread_seconds"], p["own_limits"]) for p in result["points"]]
+    crowds = [(1, 0.0, False), (6, 1.0, False), (2, 0.0, True)]
+    assert kinds == [crowd for crowd in crowds for _ in range(2)]
+    assert [point["way"] for point in result["points"]] == ["direct", "proxy"] * 3
+    assert all(run["failed_requests"] == 0 for p in result["points"] for run in p["runs"])
+    assert result["clients_alone_proxy_seconds"] > 0
+
+    without_an_engine = 2
+    prompts = [{request.prompt for request in run} for run in seen[without_an_engine:]]
+    assert len(set.union(*prompts)) == sum(map(len, prompts))
+    limits = [[request.output_tokens for request in run] for run in seen[-6:]]
+    assert limits[0] == limits[1] != limits[2]
+    assert all(64 <= limit <= 191 for run in limits for limit in run)
+
+    alone = script.run_step(context, plans.Step("merging", "crowdserve-sharing", 1, 1))
+    assert [point["way"] for point in alone["points"]] == ["direct"] * 3
 
 
 def test_quality_part(script, plans, context, monkeypatch):

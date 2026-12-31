@@ -46,6 +46,12 @@ Prefix caching saves the work for equal prompts, but every request still generat
 
 The idea of answering equal requests together is not new. HTTP caches call it request coalescing, and gateways in front of language models do it too. We do it inside the engine, where a late request can join at any token, has its own length limit and stop strings, and nothing changes for the scheduler. A related idea is in [SpecScale](https://arxiv.org/abs/2609.39334), which computes the common tokens of several candidates of one search only once.
 
+### When a proxy is the better choice
+
+A proxy in front of the engine can merge equal requests too, and works with every engine. We built one and [measured both](BENCHMARKS.md#shared-replies-against-a-proxy). If all requests are exactly equal, the proxy is faster, even in front of CrowdServe. If every user has a different length limit, it can hardly merge anything, and shared replies are 2.8 to 4.3 times as fast on the same engine.
+
+We keep shared replies for that second case, and do not claim that they are the best way in the first one.
+
 ### Shared replies are off by default
 
 Before the final benchmark we decided that sharing stays on by default only if it makes the time per token at most 2% slower for users who have nothing to share. The result was 2.2%. That is less than the difference between two starts of the same server, so the real cost may be smaller. We follow the rule anyway: a rule that is changed after seeing the result is not a rule.
