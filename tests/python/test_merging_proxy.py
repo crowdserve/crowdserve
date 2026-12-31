@@ -29,6 +29,7 @@ class CountingServer:
     def __init__(self):
         self.bodies = []
         self.left_early = 0
+        self.finished = 0
 
     async def answer(self, reader, writer):
         head = (await reader.readuntil(b"\r\n\r\n")).lower()
@@ -44,6 +45,7 @@ class CountingServer:
         except ConnectionError:
             self.left_early += 1
         writer.close()
+        self.finished += 1
 
 
 async def ask(port, delay=0.0, leave=False, **body):
@@ -70,8 +72,9 @@ def with_proxy(script, *requests):
             async with await asyncio.start_server(proxy.answer, "127.0.0.1", 0) as front:
                 port = front.sockets[0].getsockname()[1]
                 replies = await asyncio.gather(*(ask(port, **request) for request in requests))
-                await asyncio.sleep(0.1)
-        assert not proxy.replies
+                async with asyncio.timeout(10):
+                    while proxy.replies or counting.finished < len(counting.bodies):
+                        await asyncio.sleep(0.01)
         return replies, counting
 
     return asyncio.run(run())
