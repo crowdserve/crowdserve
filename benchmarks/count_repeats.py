@@ -1,7 +1,7 @@
 """How often do people send a request that somebody has just sent?
 
-Shared replies need equal prompts at nearly the same time. This counts them in WildChat-1M, about a
-million conversations with ChatGPT that were published for research
+Shared replies need equal prompts at nearly the same time. This counts them in WildChat-1M,
+conversations with ChatGPT that were published for research
 (https://huggingface.co/datasets/allenai/WildChat-1M, license ODC-BY). Only counts are printed and
 saved, no text.
 
