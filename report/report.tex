@@ -13,10 +13,14 @@
 \usepackage{xurl}
 \usepackage[skip=6pt]{caption}
 \setlist{itemsep=2pt,topsep=4pt}
+\hypersetup{
+  pdftitle={Shared Replies: Merging Equal LLM Requests inside the Engine or in Front of It},
+  pdfauthor={Vineeth Karthikeya Varanasi, Abhinav Krishna Diddigam},
+}
 \title{Shared Replies: Merging Equal LLM Requests\\ inside the Engine or in Front of It}
 
 \author{Vineeth Karthikeya Varanasi \and Abhinav Krishna Diddigam}
-\date{Draft, \today}
+\date{January 2027}
 
 \begin{document}
 \maketitle
@@ -54,7 +58,7 @@ We make three contributions:
 
 \section{CrowdServe}
 
-CrowdServe is an engine for Qwen2.5-0.5B-Instruct \citep{qwen2025} with an API that is compatible with OpenAI's. We wrote it to learn how such engines work. It has about 4,800 lines without the tests.
+CrowdServe is an engine for Qwen2.5-0.5B-Instruct \citep{qwen2025} with an API that is compatible with OpenAI's. We wrote it to learn how such engines work. It has fewer than 5,000 lines of code, without blank lines and tests.
 
 A scheduler and a cache manager in C++ decide which requests run in each step and which block of memory belongs to whom. The cache has blocks of 16 tokens with reference counts, prefix caching through chained hashes, and eviction of the least recently used block. The model runs in PyTorch. One thread runs the engine and another one the web server.
 

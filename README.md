@@ -2,7 +2,7 @@
 
 An LLM inference engine for Qwen2.5-0.5B-Instruct. When many users ask the same question at the same moment, CrowdServe computes the answer once and streams it to all of them, including the users who arrive while it is still being written.
 
-The scheduler and the KV cache manager are C++20, the model and the server are Python and PyTorch, and the decode step runs our own Triton attention kernel inside CUDA Graphs. It serves an OpenAI-compatible API with streaming. Two people built it to learn how engines like vLLM work, so it is small: about 4,800 lines without the tests.
+The scheduler and the KV cache manager are C++20, the model and the server are Python and PyTorch, and the decode step runs our own Triton attention kernel inside CUDA Graphs. It serves an OpenAI-compatible API with streaming. Two people built it to learn how engines like vLLM work, so it is small: fewer than 5,000 lines of code, without blank lines and tests.
 
 ![Seconds until 256 clients have their complete replies, with 1, 20, 64, 128 and 256 different questions. CrowdServe with shared replies 1.0, 1.5, 2.2, 4.1 and 7.8. CrowdServe by default 5.3, 5.7, 6.3, 6.9 and 8.0. vLLM 1.7, 1.9, 2.3, 3.0 and 4.6. SGLang 3.1, 3.3, 3.5, 3.9 and 4.7.](docs/images/crowd.svg)
 
