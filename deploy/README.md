@@ -71,7 +71,7 @@ On Linux and macOS the fourth line is `source .venv/bin/activate`. After opening
    python -m modal workspace proxy-tokens allow wk-ID_OF_THE_KEY main
    ```
 
-7. Check both engines. Each check takes 2 minutes and costs a few cents. Every line has to start with `ok`:
+7. Check both engines. Each check takes 2 minutes and costs a few cents. Every line has to start with `ok`. If you have an AWS server from an earlier demo, stop it first, because its router keeps the engines awake:
 
    ```bash
    python deploy/check_engines.py
@@ -180,6 +180,7 @@ To look at the server: `ssh -i ~/Downloads/crowdserve-demo.pem ubuntu@ADDRESS`. 
 |---|---|
 | `the key is refused (401)` | Step 1.6: the key is not allowed for `main` yet |
 | `last answer: 503` for more than 5 minutes | `python -m modal container list` shows whether Modal has a GPU for us (`Pending` means not yet), `python -m modal server logs crowdserve-engines/EngineA` shows errors of the engine |
+| `sleeping: still awake 600 s after the last request` | The AWS server is on, and its router asks the engines every second how they are. Stop the server, then run `check_engines.py` again |
 | `workspace ... is disabled` | The usage limit of Modal is reached |
 | `ssh: Connection timed out` | Your own address has changed. EC2, the instance, "Security", the security group, "Edit inbound rules", SSH: choose "My IP" again |
 | `UNPROTECTED PRIVATE KEY FILE` | Step 3.7 |
