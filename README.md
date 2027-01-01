@@ -76,6 +76,12 @@ On other systems, or to change the code, [build it from source](CONTRIBUTING.md#
 - A shared reply needs the same prompt, temperature 0, and users who ask while the reply is still being written. Different prompts gain nothing from it. In ordinary chats this is rare: in 1.9 million requests from public conversations, 0.45% were equal to one of the 100 before them from another user ([how we counted](docs/BENCHMARKS.md#how-often-equal-requests-occur)). It is made for crowds: a live event, a class, a public demo.
 - The server has no login and no rate limit. Put something in front of it before you open it to the internet, as the deployment guide does.
 
+## Report
+
+Vineeth Karthikeya Varanasi and Abhinav Krishna Diddigam: *Shared Replies: Merging Equal LLM Requests inside the Engine or in Front of It*. [doi.org/10.5281/zenodo.25857836](https://doi.org/10.5281/zenodo.25857836)
+
+It explains shared replies, compares them with a proxy, and counts how often equal requests occur. The LaTeX source is in [`report/`](report).
+
 ## License
 
 [Apache 2.0](LICENSE)

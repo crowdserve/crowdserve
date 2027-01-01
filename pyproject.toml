@@ -52,7 +52,7 @@ bench = ["matplotlib"]
 [tool.scikit-build]
 cmake.source-dir = "."
 wheel.packages = ["crowdserve"]
-sdist.exclude = [".github", "benchmarks", "deploy", "docs", "scripts", "tests"]
+sdist.exclude = [".github", "benchmarks", "deploy", "docs", "report", "scripts", "tests"]
 
 [tool.scikit-build.metadata.version]
 provider = "scikit_build_core.metadata.regex"
