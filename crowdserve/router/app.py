@@ -23,6 +23,7 @@ CHECK_TIMEOUT_SECONDS = 1.0
 CONNECT_TIMEOUT_SECONDS = 2.0
 IDLE_CONNECTION_SECONDS = 2.0
 MAX_ATTEMPTS = 2
+UNAVAILABLE = (502, 503)
 
 HOP_BY_HOP_HEADERS = {
     b"connection",
@@ -181,7 +182,7 @@ async def _forward(request: Request, router: Router, client: httpx.AsyncClient) 
             try:
                 upstream = await _until_gone(_open(client, choice.replica, request, body), gone)
                 response = _reply(upstream, choice, route)
-                if upstream.response.status_code == 503:
+                if upstream.response.status_code in UNAVAILABLE:
                     refusal = response
                     if upstream.rest is not None:
                         await _close(upstream.response)

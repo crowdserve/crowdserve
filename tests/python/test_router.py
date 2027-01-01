@@ -171,9 +171,10 @@ def test_events_arrive_while_the_replica_still_writes(fakes, router):
     wait_until(lambda: router.replicas[0].in_flight == 0)
 
 
+@pytest.mark.parametrize("unavailable", [502, 503])
 @pytest.mark.parametrize("media_type", [SSE, "application/json"])
-def test_retry_after_a_503(fakes, router, media_type):
-    fakes[0].answer = lambda request: Response(b"busy", 503, media_type=media_type)
+def test_retry_when_a_replica_is_unavailable(fakes, router, media_type, unavailable):
+    fakes[0].answer = lambda request: Response(b"", unavailable, media_type=media_type)
     status, headers, text = router.request(COMPLETIONS, {"prompt": "x"})
     assert (status, json.loads(text)) == (200, {"answer": "ok"})
     assert (headers["x-crowdserve-replica"], headers["x-crowdserve-route"]) == ("1", "retry")
