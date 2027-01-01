@@ -2,7 +2,7 @@
 
 An LLM inference engine for Qwen2.5-0.5B-Instruct. When many users ask the same question at the same moment, CrowdServe computes the answer once and streams it to all of them, including the users who arrive while it is still being written.
 
-The scheduler and the KV cache manager are C++20, the model and the server are Python and PyTorch, and the decode step runs our own Triton attention kernel inside CUDA Graphs. It serves an OpenAI-compatible API with streaming. Two people built it to learn how engines like vLLM work, so it is small: about 4,800 lines without the tests.
+The scheduler and the KV cache manager are C++20, the model and the server are Python and PyTorch, and the decode step runs our own Triton attention kernel inside CUDA Graphs. It serves an OpenAI-compatible API with streaming. Two people built it to learn how engines like vLLM work, so it is small: fewer than 5,000 lines of code, without blank lines and tests.
 
 ![Seconds until 256 clients have their complete replies, with 1, 20, 64, 128 and 256 different questions. CrowdServe with shared replies 1.0, 1.5, 2.2, 4.1 and 7.8. CrowdServe by default 5.3, 5.7, 6.3, 6.9 and 8.0. vLLM 1.7, 1.9, 2.3, 3.0 and 4.6. SGLang 3.1, 3.3, 3.5, 3.9 and 4.7.](docs/images/crowd.svg)
 
@@ -75,6 +75,12 @@ On other systems, or to change the code, [build it from source](CONTRIBUTING.md#
 - Long prompts are not split into parts. When half of the prompts have 2,048 tokens, 1 of 100 tokens comes after a gap of 74 ms or more, against 8 ms for a typical one.
 - A shared reply needs the same prompt, temperature 0, and users who ask while the reply is still being written. Different prompts gain nothing from it. In ordinary chats this is rare: in 1.9 million requests from public conversations, 0.45% were equal to one of the 100 before them from another user ([how we counted](docs/BENCHMARKS.md#how-often-equal-requests-occur)). It is made for crowds: a live event, a class, a public demo.
 - The server has no login and no rate limit. Put something in front of it before you open it to the internet, as the deployment guide does.
+
+## Report
+
+Vineeth Karthikeya Varanasi and Abhinav Krishna Diddigam: *Shared Replies: Merging Equal LLM Requests inside the Engine or in Front of It*. [doi.org/10.5281/zenodo.25857836](https://doi.org/10.5281/zenodo.25857836)
+
+It explains shared replies, compares them with a proxy, and counts how often equal requests occur. The LaTeX source is in [`report/`](report).
 
 ## License
 

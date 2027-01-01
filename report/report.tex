@@ -1,0 +1,293 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.6cm]{geometry}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+\usepackage[skip=6pt]{caption}
+\setlist{itemsep=2pt,topsep=4pt}
+\hypersetup{
+  pdftitle={Shared Replies: Merging Equal LLM Requests inside the Engine or in Front of It},
+  pdfauthor={Vineeth Karthikeya Varanasi, Abhinav Krishna Diddigam},
+}
+\title{Shared Replies: Merging Equal LLM Requests\\ inside the Engine or in Front of It}
+
+\author{Vineeth Karthikeya Varanasi \and Abhinav Krishna Diddigam}
+\date{January 2027}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+In a workshop, everyone tries the same prompt together. An engine like vLLM can then compute the prompt only once, but it still recomputes the reply for every user. We save this compute by sharing one reply among them. A user who joins late gets the missed tokens first, and the engine stops when everyone has left. This works at temperature~0. We built it into CrowdServe, our own small engine, and measured it with 256 users, Qwen2.5-0.5B-Instruct and an NVIDIA A10. With one question, shared replies make our engine 5 times faster. A proxy in front of the engine is even faster when the requests are exactly the same: 0.62~s against 1.09~s. When the question is the same but the lengths differ, shared replies are 2.8 to 4.3 times as fast as the proxy on our engine, and about as fast as vLLM behind the proxy. We also counted equal requests in 1.9~million requests from public conversations. Only 0.45\% were equal to one of the 100 requests before them from another user. So we would use a proxy for a button in a demo, shared replies for a workshop where everyone wants a different length, and neither for normal chat.
+\end{abstract}
+
+\section{Introduction}
+
+In a workshop, everyone tries the same prompt together. When multiple users send the same prompt, an engine like vLLM can reuse its KV cache (the saved keys and values), so it computes the prompt only once \citep{kwon2023vllm,zheng2024sglang}. But it still recomputes the reply for every user. We save this compute by sharing one reply among them. This works at temperature~0, and also for users who send the prompt while the reply is still being written.
+
+There is also a simpler way: a proxy, which is a program in front of the engine. It sends only one of the equal requests to the engine and copies the reply to every user. HTTP caches have done this for a long time. The proxy is faster when the requests are exactly the same, because it notices this before the server has to turn every prompt into tokens. Shared replies are faster on the same engine when the question is the same but the lengths differ, because the engine writes one long reply and cuts it short for each user, while the proxy sends every different length to the engine.
+
+We measured this with 256 users who send their requests at the same moment. With one question, shared replies make our engine 5 times faster: all replies are complete after 1.1~s instead of 5.4~s. The proxy needs only 0.6~s there. When every user wants a different length, it is the other way round: 1.3~s with shared replies and 3.6~s with the proxy.
+
+We make three contributions:
+
+\begin{enumerate}
+\item A design for shared replies inside an engine with continuous batching. Requests join a running generation at any token and keep their own length limits and stop strings (Section~\ref{sec:design}).
+\item Measurements of our engine with and without shared replies, vLLM and SGLang, each of them also behind a proxy that merges equal requests. The rules for our claims were fixed before the runs. The proxy wins when the requests are exactly equal, shared replies win on the same engine when the length limits differ (Sections~\ref{sec:method} and~\ref{sec:results}).
+\item A count of equal requests in a public collection of conversations, which shows how rarely different users of normal chat send the same request close together (Section~\ref{sec:often}).
+\end{enumerate}
+
+\section{Background and related work}
+
+\paragraph{Scheduling requests.} Orca \citep{yu2022orca} changes the batch after every step. A new request can join between two tokens and does not have to wait until the whole batch is finished. CrowdServe, vLLM and SGLang all work this way. Sarathi-Serve \citep{agrawal2024sarathi} also cuts long prompts into chunks, so that they hold up the other users less. CrowdServe does not do this.
+
+\paragraph{Reusing a prefix.} vLLM \citep{kwon2023vllm} stores the KV cache in blocks that can be anywhere in memory, and requests can share blocks. SGLang \citep{zheng2024sglang} keeps earlier prompts and replies in a radix tree and looks for the longest start that a new request has in common with them. This only helps while the blocks are still in the cache, and it only saves work on the prompt. The reply is still computed for every user.
+
+\paragraph{Sharing ongoing work.} Doing the same work once and giving the result to everyone who waits for it is an old idea. HTTP caches may collapse several requests into one \citep{rfc9111}, and Go has the \emph{singleflight} package for it \citep{singleflight}. In databases, QPipe \citep{harizopoulos2005qpipe} lets queries that run at the same time share the output of an operator. Several gateways for language models also merge equal requests, but we found descriptions of them only in blog posts and source code. So the idea itself is not ours. What we add is sharing inside the engine, where users can join late and each one has their own end. SpecScale \citep{jeong2026specscale} also removes repeated work, but between the candidates of one search. We share between independent users.
+
+\paragraph{Reusing a completed answer.} Clipper \citep{crankshaw2017clipper} caches the predictions of a model. MeanCache \citep{gill2024meancache} also reuses an answer when a new question has a similar meaning. Both need a finished answer. We share a reply while it is still being written, so the two could be combined. A similar question can also get an answer that does not fit. We only share when the tokens of the prompt are exactly the same and the temperature is~0. The answer itself can still be wrong, as with any model.
+
+\section{CrowdServe}
+
+CrowdServe is an engine for Qwen2.5-0.5B-Instruct \citep{qwen2025} with an API that is compatible with OpenAI's. We wrote it to learn how such engines work. It has fewer than 5,000 lines of code, without blank lines and tests.
+
+A scheduler and a cache manager in C++ decide which requests run in each step and which block of memory belongs to whom. The cache has blocks of 16 tokens with reference counts, prefix caching through chained hashes, and eviction of the least recently used block. The model runs in PyTorch. One thread runs the engine and another one the web server.
+
+\paragraph{Decode attention.} A request that generates has one new token per step. The simple way is to first copy all its keys and values from the cache blocks into one long tensor. Our Triton kernel skips this copy. It looks up each block in the block table and reads it directly from the cache. It goes through the context 64 tokens at a time and computes the scores, the softmax and the weighted sum of the values in one pass, so it never writes the full list of scores to GPU memory. To keep the softmax stable, it remembers the highest score so far and rescales the sum when a higher one comes. Each program handles one request and one query head. Several query heads share one KV head (grouped-query attention), so the kernel also picks the right KV head. The sums are kept in 32-bit precision.
+
+\paragraph{CUDA Graphs.} Normally, Python and PyTorch have to start every operation of the model on the GPU again for each token. For steps that only generate, we record the whole model once for each of several batch sizes and then replay the recording. We take the smallest recording that fits the batch and pad the unused rows. Before each replay, we copy the new tokens, their positions and the cache metadata into fixed buffers. The GPU still does the same computation. What we save is the time the CPU needs to start it. In return, the engine takes longer to start and needs some extra memory.
+
+Before each step, the scheduler picks which requests run. Every running request gets one token, and waiting requests join in the order of their arrival, up to 64 running requests and 4,096 new prompt tokens per step by default. When the memory is full, the scheduler pauses the newest request, because it usually loses the least work. It gives its memory back, waits at the front of the line, and is computed again later.
+
+\section{Shared replies}
+\label{sec:design}
+
+\subsection{Requests and computations}
+
+With sharing, the engine distinguishes \emph{requests} from \emph{computations}. A computation has a prompt, the tokens that have been generated so far, and one or more members, which are the requests that wait for these tokens. The scheduler and the cache manager only know computations. A crowd with one question is one row of the batch and one set of blocks, and no line of the C++ code had to change its logic for it, apart from a function that raises the length limit of a running computation.
+
+A new request joins a computation if all of these are true:
+
+\begin{itemize}
+\item Its prompt has the same tokens, and both have temperature~0.
+\item It has no stop strings, or the computation has not generated a token yet.
+\item Its length limit is not above that of the computation, or the limit can be raised.
+\end{itemize}
+
+Otherwise it starts its own computation. A lookup table from prompts to the newest computation makes this a single step, however many requests are running.
+
+\subsection{Joining late and leaving early}
+
+When a second user sends the same prompt a moment later, they join the same reply and get the missed tokens first. From then on they get each new token at the same time as the first user. They take no extra place in the batch, and their prompt is not computed again.
+
+When the first user leaves, the second user still gets the reply. The engine stops when everyone has left. Each user also has their own end: the reply stops for them at their own length limit, at one of their stop strings, or when the model ends it.
+
+\subsection{Is the reply the same?}
+
+At temperature~0 the engine always takes the most likely token, so equal prompts should give equal replies. In exact arithmetic this is true. With 16-bit numbers, the result of a step can depend a little on what else is in the batch, and a tiny difference can change a word and everything after it \citep{he2025nondeterminism}. Without sharing, two equal requests can therefore get different replies. With sharing, all members of a computation get the same one. It is a reply that the engine could also have given to a single request.
+
+We test this with a small random model in 32-bit precision, where the tokens with and without sharing must be identical.
+
+At a temperature of 0.7, for example, tokens are picked randomly, so the replies differ. Requests with a temperature above~0 are therefore never shared.
+
+\subsection{What a proxy can and cannot do}
+
+Table~\ref{tab:proxy} compares shared replies with a proxy that merges equal requests in front of an engine. The biggest advantage of the proxy is that it works with every engine. Our proxy compares whole requests byte by byte, before tokenization, and merges them only when everything matches, including the length limit. It could be taught to cut one reply to several lengths, but then it has to count tokens and rewrite the stream, and it cannot make a reply longer after the engine has started.
+
+\begin{table}[t]
+\centering
+\caption{Two places to merge equal requests.}
+\label{tab:proxy}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & Proxy in front of the engine & Shared replies in the engine \\
+\midrule
+Works with every engine & yes & no \\
+Equal requests, same moment & merged & merged \\
+Joining during the reply & yes & yes \\
+Different length limits & not merged & merged \\
+Different stop strings & not merged & merged before the first token \\
+Work per merged request & copy bytes & read the prompt, build a reply \\
+Several copies of the engine & merges across all of them & within each copy \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{How we measured}
+\label{sec:method}
+
+\paragraph{Setup.} Each engine ran alone on an NVIDIA A10 with the same model in \texttt{bfloat16}, 85\% of the GPU memory, and otherwise its default settings. We compared vLLM~0.36.0, SGLang~1.0.1 and, where it makes sense, Hugging Face \texttt{generate()}. Prefix caching is on in all three servers. Clients and server ran on the same machine. The machines were rented on Modal.
+
+\paragraph{The crowd.} 256 clients send one request each at the same moment. Prompts have 512 random tokens and replies 128. The 256 requests contain 1, 20, 64, 128 or 256 different questions. We measure the seconds until the last client has its complete reply, and the time to the first token (TTFT) of every client. In a variant with one question the clients arrive spread over one second.
+
+\paragraph{The proxy.} We wrote a small proxy that merges equal requests at temperature~0. The first one goes to the engine, and equal ones that arrive before its reply is complete get the bytes so far and then the rest. The proxy runs in its own process. We checked that it is not the bottleneck: in front of a server that computes nothing, 256 clients are done in 0.11~s. For these measurements we added two workloads in which every client has its own length limit, a random number from 64 to 191 tokens. They were made in a separate run, so the numbers without the proxy differ a little from those in Table~\ref{tab:crowd}.
+
+\paragraph{Other workloads.} We also measured the speed with a fixed number of clients, realistic traffic with the lengths of the Azure trace \citep{patel2024splitwise}, and the quality on GSM8K \citep{cobbe2021gsm8k}. These results show how much slower CrowdServe is in general, which is needed to judge the others.
+
+\paragraph{Repeats and rules.} We repeat every measurement three times, because a single run can be bad luck: the same server can be up to 8\% faster or slower after a restart. We report the median, because one bad run does not affect it. Every repeat starts new servers and uses new prompts. With the same prompts again, their KV cache would still be in memory, and the engine would look faster than it is. We wrote down the rules for our claims before the runs. Two of them matter here. Sharing stays on by default only if it makes the time per token at most 2\% slower for users who have nothing to share. And in the comparison with the proxy, one side is only called faster if the medians differ by at least 10\% and the repeats do not overlap.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{A crowd with the same questions}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{crowd.pdf}
+\caption{Seconds until 256 clients have their complete replies, by the number of different questions among them. Lower is better.}
+\label{fig:crowd}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{A crowd of 256 clients. The last column has one question from clients that arrive within one second. The best median of each column is bold.}
+\label{tab:crowd}
+\small
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+ & Different questions & 1 & 20 & 64 & 128 & 256 & 1, spread \\
+\midrule
+All replies & CrowdServe, shared replies & \textbf{1.03} & \textbf{1.47} & \textbf{2.22} & 4.08 & 7.84 & \textbf{1.61} \\
+complete (s) & CrowdServe, default & 5.26 & 5.73 & 6.34 & 6.91 & 7.95 & 5.67 \\
+ & vLLM & 1.71 & 1.85 & 2.26 & \textbf{2.96} & \textbf{4.62} & 2.17 \\
+ & SGLang & 3.14 & 3.26 & 3.50 & 3.88 & 4.69 & 3.53 \\
+\midrule
+TTFT, & CrowdServe, shared replies & 421 & 575 & \textbf{555} & 2,005 & 3,922 & 56 \\
+median (ms) & CrowdServe, default & 2,669 & 2,975 & 3,422 & 3,771 & 3,972 & 2,336 \\
+ & vLLM & \textbf{311} & \textbf{409} & 750 & 1,159 & 1,440 & 67 \\
+ & SGLang & 365 & 704 & 899 & \textbf{1,119} & \textbf{1,195} & \textbf{35} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Figure~\ref{fig:crowd} and Table~\ref{tab:crowd} show that sharing helps most when many clients ask the same question. With one question, shared replies make CrowdServe 5 times faster: it is done after 1.03~s instead of 5.26~s. That is 40\% sooner than vLLM and 67\% sooner than SGLang. With 20 questions it is 20\% and 55\%. With 64 questions CrowdServe and vLLM are close, and with 128 or 256 both other engines are done first.
+
+How much sharing helps is best seen within CrowdServe. vLLM and SGLang also differ from our engine in many other ways, and without sharing CrowdServe is the slowest in every column. So sharing helps when many people ask the same thing, but it does not make CrowdServe a faster engine in general.
+
+The first token does not always come sooner. With one question, the median TTFT is 421~ms with shared replies and 311~ms with vLLM. CrowdServe turns every prompt into tokens before it can see that they are the same.
+
+\subsection{Shared replies against a merging proxy}
+\label{sec:proxy}
+
+\begin{table}[t]
+\centering
+\caption{Seconds until 256 clients have their complete replies, with and without a proxy that merges equal requests. The best median of each column is bold.}
+\label{tab:merging}
+\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{4}{c}{Replies of 128 tokens} & \multicolumn{2}{c@{}}{Own length limits} \\
+\cmidrule(lr){2-5}\cmidrule(l){6-7}
+Different questions & 1 & 20 & 256 & 1, spread & 1 & 20 \\
+\midrule
+CrowdServe, shared replies & 1.09 & 1.55 & 7.88 & 1.67 & 1.28 & \textbf{1.89} \\
+CrowdServe, default & 5.39 & 5.85 & 7.96 & 5.79 & 8.18 & 8.61 \\
+CrowdServe behind the proxy & 0.62 & 1.13 & 7.89 & \textbf{1.19} & 3.58 & 8.18 \\
+\midrule
+vLLM & 1.91 & 1.95 & \textbf{4.57} & 2.25 & 1.88 & 1.99 \\
+vLLM behind the proxy & 0.45 & \textbf{0.74} & 4.66 & 1.26 & \textbf{1.20} & 2.01 \\
+SGLang & 3.17 & 3.37 & 4.79 & 3.62 & 3.71 & 3.66 \\
+SGLang behind the proxy & \textbf{0.44} & 0.76 & 4.92 & 1.23 & 1.39 & 3.52 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:merging} separates requests that are exactly the same from requests that have the same question but different lengths.
+
+\paragraph{Exactly the same requests.} Here the proxy wins. With one question, CrowdServe is done after 0.62~s behind the proxy and after 1.09~s with shared replies, so the proxy is 43\% sooner. vLLM behind the proxy needs 0.45~s, which is 58\% sooner than our shared replies. Most of the 0.47~s between the two ways on CrowdServe is already there at the first token: the median TTFT is 56~ms with the proxy and 472~ms with shared replies. The proxy passes on one request. With shared replies, the server still reads all 256 and turns each prompt into tokens. In a separate test on a CPU this took about 1.3~ms per prompt, or 0.33~s for 256. That fits the gap, but we did not time each part of the benchmark itself. A server that finds equal requests earlier could save this time. We have not built that.
+
+\paragraph{Different lengths.} Here shared replies win on the same engine. With one question they need 1.28~s and the proxy 3.58~s, so they are 2.8 times as fast. With 20 questions it is 1.89~s against 8.18~s, or 4.3 times. The proxy cannot merge requests with different lengths. On average, about 111 different requests are left with one question and about 245 with 20. Our engine writes one long reply and cuts it short for each user. Compared with vLLM behind the proxy, the medians differ by less than 10\% in both cases, so by our rule neither side is faster. That does not prove they are equally fast. The same is true for vLLM without the proxy with 20 questions.
+
+With 256 different questions there is nothing to merge, and neither way makes a difference that counts under our rule.
+
+\subsection{The price for everybody else}
+
+With 32 clients and only different prompts, sharing made the time per token 2.2\% longer and the tokens per second about 2\% lower. Two starts of the same server can differ by up to 8\%, so we cannot say exactly what sharing costs. But our rule allowed 2\%, so shared replies are off by default. We could have changed the rule to 3\% after seeing the result, but then nobody would trust our other results.
+
+\subsection{How often equal requests occur}
+\label{sec:often}
+
+The crowd in our tests is made up. To see how often people really send the same request, we counted in WildChat-1M \citep{zhao2024wildchat}: 1,943,012 requests from 186,819 users over 387 days. A request is one message together with the conversation before it, because that is what the model gets. This service had only about one request every 17 seconds. A busier one has more requests at the same time, so we count by order: how many requests are equal to one of the $N$ requests before them?
+
+\begin{table}[t]
+\centering
+\caption{Share of requests in WildChat-1M that are equal to one of the $N$ requests before them. First messages are counted among first messages only.}
+\label{tab:often}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{All messages} & \multicolumn{2}{c@{}}{First messages} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+$N$ & any user & another user & any user & another user \\
+\midrule
+10 & 2.43\% & 0.15\% & 7.15\% & 0.53\% \\
+100 & 3.91\% & 0.45\% & 10.14\% & 1.66\% \\
+1,000 & 5.01\% & 1.27\% & 12.40\% & 3.57\% \\
+10,000 & 5.78\% & 1.96\% & 13.94\% & 5.05\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:often} shows that 0.45\% of the requests are equal to one of the 100 before them from another user. If we also count repeats from the same user, it is 3.91\%. But someone who asks the same thing again may want a different answer, so these are not always a chance to share. The count also ignores the temperature, and whether the earlier reply was still being written. So it shows how many requests could match, and we cannot read from it how much 100 users at the same time would really share.
+
+In this dataset, normal chat has little use for shared replies. A workshop or a demo is different, because there everyone is told to try the same prompt. We have no public data about those, so we cannot say how often this happens or how much it would save.
+
+\subsection{General speed and quality}
+
+\begin{table}[t]
+\centering
+\caption{CrowdServe in general, without sharing. Prompts of 512 tokens and replies of 128. Realistic traffic gives the highest rate at which 99\% of the requests stay within 0.5~s to the first token and 30~ms per token after it.}
+\label{tab:general}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & CrowdServe & vLLM & SGLang & Hugging Face \\
+\midrule
+Output tokens per second, 1 client & 223 & 306 & \textbf{313} & 56 \\
+Output tokens per second, 64 clients & 3,891 & 6,190 & \textbf{6,597} & 2,689 \\
+Realistic traffic, requests per second & 12 & 20 & \textbf{24} & \\
+GSM8K, right answers of 1,319 & 656 & 651 & 635 & 651 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:general} shows how fast CrowdServe is without sharing. It generates 223 tokens per second for one client and 3,891 for 64 clients, less than vLLM and SGLang. Over all our workloads it reaches 46\% to 73\% of their tokens per second. With realistic traffic it handles 12 requests per second within our limits, vLLM 20 and SGLang 24. Keep this in mind when you read the gains from sharing.
+
+On GSM8K, CrowdServe answers 656 of 1,319 questions correctly, Hugging Face and vLLM 651, and SGLang 635. The 95\% interval for the difference between CrowdServe and Hugging Face is $-$1.2 to +2.0 percentage points. Zero is inside it, so we see no clear difference in quality between these two. One test with one model cannot prove that there is none.
+
+\section{Limits}
+
+\begin{itemize}
+\item \textbf{One model and one GPU type.} The model is small. With a bigger one we expect shared replies to save more time, because each reply costs more to compute. We have not measured this.
+\item \textbf{Our own engine.} Shared replies were measured in an engine that is slower than vLLM and SGLang in general. How much they would bring there, we do not know. All we can say is that they made CrowdServe about as fast as vLLM behind the proxy in two workloads.
+\item \textbf{A made-up crowd.} All clients ask in the same moment or within one second, with prompts of random tokens. The length limits are drawn at random, not taken from real users.
+\item \textbf{Temperature 0 only.} Many chat services use a higher temperature, and then there is nothing to share.
+\item \textbf{Privacy.} Picture an office where everyone shares one server. A user asks a question, and half of the reply appears at once. Now they know that a coworker is asking the same question, because the reply is already being generated. Shared prompt caches have a similar problem, and there it was enough to recover prompts of other users \citep{wu2025promptpeek}. Shared replies should therefore only be used among users who may know this about each other, or for prompts that are public anyway. CrowdServe has no separation between users.
+\end{itemize}
+
+\section{Conclusion}
+
+For a button in a demo, use a proxy. For a workshop where everyone wants a different length, use shared replies. For normal chat, use neither.
+
+In the demo, everyone sends exactly the same request, and the proxy was the fastest in all our measurements of this case. In the workshop, the question is the same but the lengths differ. There, shared replies were up to 4.3 times as fast as the proxy on our engine, and about as fast as vLLM behind the proxy. In normal chat, people rarely send the same prompt at the same time, so there is almost nothing to share.
+
+Our engine is slower than vLLM and SGLang in general. Next, we would like to try shared replies in a faster engine, and with real traffic from a workshop or a demo.
+
+\section*{Availability}
+
+The code, the benchmark scripts and all raw results are at \url{https://github.com/crowdserve/crowdserve} under the Apache~2.0 license. This report is archived on Zenodo: \href{https://doi.org/10.5281/zenodo.25857836}{\mbox{doi.org/10.5281/zenodo.25857836}}.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
